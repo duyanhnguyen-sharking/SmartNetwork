@@ -1,0 +1,44 @@
+@page "/dia-chi"
+@inherits NetworkPage
+<section><h1>Quy hoạch địa chỉ mạng</h1><p>Khai báo VLAN và địa chỉ mạng, ví dụ VLAN 20 và 192.168.20.0/24. Cấu hình thực tế trên switch do quản trị viên thực hiện.</p>
+<div class="job-form">
+<label>Tên vùng mạng<input maxlength="100" @bind="vTitle"/></label>
+<label>VLAN<input type="number" min="1" max="4094" @bind="vVlan"/></label>
+<label>Subnet IPv4 (CIDR)<input maxlength="24" @bind="vCidr"/></label>
+<button @onclick="SaveRow">@(editing==0?"Thêm mới":"Lưu thay đổi")</button>
+@if(editing!=0){<button @onclick="ResetForm">Hủy sửa</button>}</div>
+<output role="status">@message</output>
+@if(rows.Count==0){<p>Chưa có bản ghi.</p>}else{
+<table><thead><tr><th>Tên vùng mạng</th><th>VLAN</th><th>Subnet IPv4 (CIDR)</th><th>Thao tác</th></tr></thead><tbody>
+@foreach(var r in rows){<tr><td>@r.Title</td><td>@r.Vlan</td><td>@r.Cidr</td><td><button @onclick="()=>EditRow(r)">Sửa</button><button @onclick="()=>remove=r.Key">Xóa</button>
+@if(remove==r.Key){<button @onclick="()=>DeleteRow(r.Key)">Xác nhận xóa</button><button @onclick="()=>remove=0">Hủy</button>}</td></tr>}
+</tbody></table>}</section>
+<PlanMembers/><AllocationReview/>
+@code {
+    record Row(int Key,string Title, int Vlan, string Cidr);
+    List<Row> rows=[];
+    int editing,remove;
+    string vTitle="";
+    int vVlan=1;
+    string vCidr="";
+    protected override void Reload(){
+        base.Reload();
+        rows=Db.Read("SELECT Id,Title,Vlan,Cidr FROM NetworkPlans ORDER BY Title",r=>new Row(r.GetInt32(0),r.GetString(1),r.GetInt32(2),r.GetString(3)));
+    }
+    void EditRow(Row r){editing=r.Key;vTitle=r.Title; vVlan=r.Vlan; vCidr=r.Cidr;}
+    void ResetForm(){editing=0;vTitle=""; vVlan=1; vCidr="";}
+    void SaveRow(){
+        if(string.IsNullOrWhiteSpace(vTitle) || (vVlan is <1 or >4094) || string.IsNullOrWhiteSpace(vCidr)){message="Nhập đủ các trường và chọn giá trị hợp lệ.";return;}
+        if(!ValidSubnet(vCidr.Trim())){message="Nhập đúng địa chỉ mạng IPv4 và độ dài tiền tố, ví dụ 192.168.20.0/24.";return;}
+        Act(()=>{RequireEdit();Db.Run("SET XACT_ABORT ON; BEGIN TRAN; IF @p3=0 INSERT NetworkPlans(Title,Vlan,Cidr) VALUES(@p0,@p1,@p2); ELSE UPDATE NetworkPlans SET Title=@p0,Vlan=@p1,Cidr=@p2 WHERE Id=@p3; COMMIT;",vTitle.Trim(),vVlan,vCidr.Trim(),editing);ResetForm();});
+        if(message=="")message="Đã lưu.";
+    }
+    void DeleteRow(int item)=>Act(()=>{RequireEdit();Db.Run("DELETE NetworkPlans WHERE Id=@p0",item);remove=0;if(editing==item)ResetForm();});
+    static bool ValidSubnet(string input){
+        var parts=input.Split('/');
+        if(parts.Length!=2 || !System.Net.IPAddress.TryParse(parts[0],out var address) || address.ToString()!=parts[0] || address.GetAddressBytes().Length!=4 || !int.TryParse(parts[1],out int prefix) || prefix is <0 or >32)return false;
+        uint number=System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(address.GetAddressBytes());
+        uint mask=prefix==0?0:uint.MaxValue<<(32-prefix);
+        return (number & mask)==number;
+    }
+}

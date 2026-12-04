@@ -1,0 +1,23 @@
+@inherits LayoutComponentBase
+@using Microsoft.AspNetCore.Components.Routing
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.AspNetCore.Components.Authorization
+@inject AuthenticationStateProvider Auth
+<header class="rail side-menu @(menuOpen ? "is-open" : "")" @onkeydown="HandleMenuKey"><a class="brand" href="/"><i class="logo"></i><span>Giám sát mạng nội bộ</span></a>
+<button type="button" class="menu-toggle" aria-controls="main-menu" aria-expanded="@(menuOpen ? "true" : "false")" @onclick="()=>menuOpen=!menuOpen">@(menuOpen ? "Đóng menu" : "☰ Menu")</button>
+<nav id="main-menu" aria-label="Điều hướng chính" @onclick="()=>menuOpen=false"><span class="nav-group">Giám sát</span><NavLink Match="NavLinkMatch.All" href="/"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg#overview"/></svg>Tổng quan</NavLink><NavLink Match="NavLinkMatch.All" href="/thiet-bi"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg#device"/></svg>Thiết bị</NavLink><NavLink Match="NavLinkMatch.All" href="/ket-noi"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg#network"/></svg>Kết nối mạng</NavLink><NavLink href="/chat-luong"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg#pulse"/></svg>Chất lượng kết nối</NavLink><NavLink Match="NavLinkMatch.All" href="/lich-su"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg#history"/></svg>Lịch sử kiểm tra</NavLink><NavLink Match="NavLinkMatch.All" href="/vi-tri"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg#location"/></svg>Vị trí &amp; cảnh báo</NavLink>@if(admin){<span class="nav-group">Danh mục &amp; hạ tầng</span><NavLink href="/phan-mem"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg?v=2#phan-mem"/></svg>Phần mềm</NavLink>
+<NavLink href="/ha-tang"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg?v=2#ha-tang"/></svg>Hạ tầng vật lý</NavLink>
+<NavLink href="/dia-chi"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg?v=2#dia-chi"/></svg>IP &amp; VLAN</NavLink>
+<NavLink href="/bo-tri"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg?v=2#bo-tri"/></svg>Bố trí thiết bị</NavLink>
+<span class="nav-group">Vận hành &amp; an ninh</span><NavLink href="/hieu-nang"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg?v=2#hieu-nang"/></svg>Hiệu năng máy chủ</NavLink>
+<NavLink href="/su-co"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg?v=2#su-co"/></svg>Sự cố</NavLink>
+<NavLink href="/bao-cao"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg?v=2#bao-cao"/></svg>Báo cáo</NavLink>
+<NavLink href="/van-hanh"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg?v=2#van-hanh"/></svg>Vận hành LAN</NavLink><NavLink href="/an-ninh"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg#shield"/></svg>An ninh mạng</NavLink><NavLink href="/bao-tri"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg#shield"/></svg>Bảo mật &amp; bảo trì</NavLink><NavLink Match="NavLinkMatch.All" href="/nhat-ky"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg#log"/></svg>Nhật ký truy cập</NavLink><NavLink href="/huong-dan"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg?v=2#huong-dan"/></svg>Hướng dẫn</NavLink>}</nav>
+<div class="account"><strong>@username</strong><small>Quản trị viên</small><form method="post" action="/logout"><AntiforgeryToken/><button>Đăng xuất</button></form></div></header>
+<main class="workspace management" id="overview">
+@Body
+</main>
+@code {
+    bool menuOpen;
+    void HandleMenuKey(KeyboardEventArgs args){if(args.Key=="Escape")menuOpen=false;}
+    bool admin; string username=""; protected override async Task OnInitializedAsync(){var user=(await Auth.GetAuthenticationStateAsync()).User;admin=user.IsInRole("Admin");username=user.Identity?.Name??"";}}

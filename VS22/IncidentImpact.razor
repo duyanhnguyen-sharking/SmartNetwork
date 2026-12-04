@@ -1,0 +1,47 @@
+@inherits NetworkPage
+<section><h2>Khoanh vùng sự cố</h2>
+<p>Chọn điểm quan sát và thiết bị nghi gặp sự cố. Kết quả dựa trên <a href="/ket-noi">sơ đồ đã khai báo</a>.</p>
+<label>Điểm quan sát (router trung tâm) <select @bind="root" @bind:after="Clear"><option value="0">Chọn thiết bị</option>@foreach(var d in devices){<option value="@d.Id">@d.Name</option>}</select></label>
+<label>Thiết bị giả lập ngắt <select @bind="suspect" @bind:after="Clear"><option value="0">Chọn thiết bị</option>@foreach(var d in devices){<option value="@d.Id">@d.Name</option>}</select></label>
+<button @onclick="Analyze">Xem phạm vi ảnh hưởng</button>
+<output role="status">@message</output>
+@if(ready){
+<p>Từ @Label(root), nếu ngắt @Label(suspect) thì <strong>@lost.Count thiết bị có thể mất đường đi</strong>. Đối chiếu với Ping và tình trạng nguồn, dây tại vị trí lắp đặt.</p>
+@foreach(var group in new[]{("Có thể bị cô lập",lost),("Vẫn còn đường đi",survivors),("Vốn ngoài phạm vi từ điểm quan sát",outside)}){
+<details open="@(group.Item2==lost)"><summary>@group.Item1 · @group.Item2.Count</summary>
+@foreach(var d in devices.Where(d=>group.Item2.Contains(d.Id)).OrderBy(d=>d.Room).ThenBy(d=>d.Name)){<div class="job-row"><a href="@($"/thiet-bi/{d.Id}")">@d.Name</a> · @d.Room · @d.Status</div>}
+</details>}
+@if(common.Count>0){<h3>Điểm chung cần kiểm tra</h3><p>Các thiết bị trung gian mà nhiều máy đang có cảnh báo cùng phụ thuộc.</p>
+@foreach(var item in common){<div><a href="@($"/thiet-bi/{item.Id}")">@Label(item.Id)</a> · @item.Count máy đang có cảnh báo</div>}}
+}</section>
+@code{
+    [Parameter] public int InitialDevice{get;set;}
+    int root,suspect;
+    bool ready;
+    HashSet<int> lost=[],survivors=[],outside=[];
+    List<(int Id,int Count)> common=[];
+    protected override void OnInitialized(){suspect=InitialDevice;}
+    void Clear(){ready=false;message="";}
+    void Analyze(){
+        Clear();Act(()=>RequireEdit());if(message.Length>0)return;
+        if(root==suspect || !devices.Any(d=>d.Id==root) || !devices.Any(d=>d.Id==suspect)){message="Chọn hai thiết bị khác nhau.";return;}
+        var graph=new Topology(edges);
+        var before=graph.Reach(root);
+        if(!before.Contains(suspect)){message="Thiết bị giả lập vốn chưa có đường tới điểm quan sát.";return;}
+        var after=graph.Reach(root,suspect);
+        lost=before.Except(after).Where(i=>i!=suspect).ToHashSet();
+        survivors=after.Where(i=>i!=root).ToHashSet();
+        outside=devices.Select(d=>d.Id).Except(before).ToHashSet();
+        var active=Db.Read("SELECT DeviceId FROM AlertPeriods WHERE Recovered IS NULL",r=>r.GetInt32(0)).Where(before.Contains).ToHashSet();
+        common.Clear();
+        if(active.Count>=2){
+            foreach(var node in before.Where(i=>i!=root)){
+                var remaining=graph.Reach(root,node);
+                int affected=active.Count(i=>i!=node && !remaining.Contains(i));
+                if(affected>=2)common.Add((node,affected));
+            }
+            common=common.OrderByDescending(x=>x.Count).ThenBy(x=>x.Id).ToList();
+        }
+        ready=true;
+    }
+}

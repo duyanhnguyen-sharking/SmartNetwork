@@ -1,0 +1,31 @@
+@page "/su-co"
+@inherits NetworkPage
+<section><h1>Xử lý sự cố</h1><p>Chọn một đợt cảnh báo để mở phiếu và ghi các bước xử lý. Thời điểm Ping phục hồi và thời điểm đóng phiếu được theo dõi riêng.</p>
+@foreach(var e in episodes){<article class="job-row"><a href="@($"/thiet-bi/{e.Device}")">@e.Name</a> <button @onclick="()=>impactDevice=e.Device">Xem phạm vi ảnh hưởng</button> · @VietnamTime(e.Start) · @(e.End.HasValue?"Đợt đã kết thúc":"Còn cảnh báo")
+@if(e.Job.HasValue){<button @onclick="()=>Open(e.Job.Value)">Phiếu #@e.Job</button>}else{<button @onclick="()=>Create(e.Device,e.Start)">Mở phiếu sự cố</button>}</article>}
+@if(episodes.Count==0){<p>Chưa có đợt cảnh báo Ping.</p>}</section>
+<IncidentImpact @key="impactDevice" InitialDevice="impactDevice"/><section><h2>Phiếu sự cố</h2><select @bind="selected" @bind:after="RefreshNotes"><option value="0">Chọn phiếu</option>@foreach(var j in jobs){<option value="@j.Id">#@j.Id · @j.Name · @(j.Done?"Đã đóng":"Đang xử lý")</option>}</select>
+@if(selected!=0){@foreach(var n in entries){<p>@VietnamTime(n.At) · @n.Actor · @n.Note</p>}
+@if(jobs.Any(j=>j.Id==selected && !j.Done)){<label>Nội dung xử lý <input maxlength="300" @bind="note"/></label><button @onclick="()=>Write(false)">Thêm ghi chú</button><button @onclick="()=>Write(true)">Đóng phiếu với kết quả này</button>}}
+<output>@message</output></section>
+@code{
+    record Episode(int Device,string Name,DateTime Start,DateTime? End,int? Job);
+    List<Episode> episodes=[];
+    List<(int Id,string Name,bool Done)> jobs=[];
+    List<(DateTime At,string Actor,string Note)> entries=[];
+    [SupplyParameterFromQuery(Name="phieu")] public int? RequestedJob {get;set;}
+    protected override void OnParametersSet(){if(RequestedJob.HasValue && admin && selected!=RequestedJob.Value)Open(RequestedJob.Value);}
+    int impactDevice,selected;string note="";
+    protected override bool AutoRefresh=>true;
+    protected override void Reload(){
+        episodes=Db.Read("SELECT TOP(100) e.DeviceId,d.Name,e.Opened,e.Recovered,j.Id FROM AlertPeriods e JOIN Devices d ON d.Id=e.DeviceId LEFT JOIN MaintenanceJobs j ON j.DeviceId=e.DeviceId AND j.EpisodeStart=e.Opened ORDER BY e.Opened DESC",r=>new Episode(r.GetInt32(0),r.GetString(1),r.GetDateTime(2),r.IsDBNull(3)?null:r.GetDateTime(3),r.IsDBNull(4)?null:r.GetInt32(4)));
+        jobs=Db.Read("SELECT j.Id,d.Name,CONVERT(bit,IIF(FinishedAt IS NULL,0,1)) FROM MaintenanceJobs j JOIN Devices d ON d.Id=j.DeviceId WHERE EpisodeStart IS NOT NULL ORDER BY j.Id DESC",r=>(r.GetInt32(0),r.GetString(1),r.GetBoolean(2)));RefreshNotes();
+    }
+    void RefreshNotes(){entries=Db.Read("SELECT At,Actor,Note FROM IncidentLog WHERE JobId=@p0 ORDER BY Id",r=>(r.GetDateTime(0),r.GetString(1),r.GetString(2)),selected);}
+    void Open(int job){selected=job;RefreshNotes();}
+    void Create(int device,DateTime at)=>Act(()=>{RequireEdit();selected=Db.Read("SET XACT_ABORT ON; BEGIN TRAN; DECLARE @at datetime2=CONVERT(datetime2,@p1,126); IF NOT EXISTS(SELECT 1 FROM MaintenanceJobs WITH(UPDLOCK,HOLDLOCK) WHERE DeviceId=@p0 AND EpisodeStart=@at) INSERT MaintenanceJobs(DeviceId,Category,TaskName,CreatedBy,EpisodeStart) VALUES(@p0,N'Sự cố',N'Kiểm tra mất phản hồi Ping',@p2,@at); SELECT Id FROM MaintenanceJobs WHERE DeviceId=@p0 AND EpisodeStart=@at;COMMIT;",r=>r.GetInt32(0),device,at.ToString("O"),username).Single();});
+    void Write(bool close){
+        if(string.IsNullOrWhiteSpace(note)){message="Nhập kết quả kiểm tra.";return;}
+        Act(()=>{RequireEdit();Db.Run("SET XACT_ABORT ON;BEGIN TRAN; IF EXISTS(SELECT 1 FROM MaintenanceJobs WITH(UPDLOCK,HOLDLOCK) WHERE Id=@p0 AND FinishedAt IS NULL) BEGIN INSERT IncidentLog(JobId,Actor,Note) VALUES(@p0,@p1,@p2); IF @p3=1 UPDATE MaintenanceJobs SET Result=@p2,FinishedAt=SYSUTCDATETIME() WHERE Id=@p0; END; COMMIT;",selected,username,note.Trim(),close);note="";});
+    }
+}

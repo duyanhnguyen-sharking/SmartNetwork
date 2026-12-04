@@ -1,0 +1,79 @@
+@page "/lich-su"
+@inherits NetworkPage
+
+<section id="history">
+    <h2>Lịch sử kiểm tra</h2>
+    <div class="job-form">
+        <label>Loại máy
+            <select @bind="typeFilter" @bind:after="ChangeType">
+                <option value="">Tất cả loại máy</option>
+                @foreach(var kindName in kinds){
+                    <option value="@("kind:"+kindName)">@KindLabel(kindName)</option>
+                }
+            </select>
+        </label>
+        <label>Thiết bị
+            <select @bind="selected" @bind:after="RefreshSelection">
+                <option value="0">Tất cả thiết bị trong lựa chọn</option>
+                @foreach(var device in VisibleDevices){
+                    <option value="@device.Id">@device.Name · @device.IP</option>
+                }
+            </select>
+        </label>
+    </div>
+    <p>20 lần Ping gần nhất theo bộ lọc · Giờ Việt Nam (UTC+7) · Tự cập nhật mỗi 3 giây</p>
+    <output aria-live="polite">@(refreshMessage ?? message)</output>
+    @if(recent.Count==0){
+        <p>Chưa có lần Ping nào cho lựa chọn này.</p>
+    }else{
+        <div style="overflow-x:auto"><table><thead><tr><th>Thời điểm</th><th>Thiết bị</th><th>Loại máy</th><th>IP lúc kiểm tra</th><th>Kết quả Ping</th></tr></thead>
+        <tbody>@foreach(var row in recent){
+            <tr><td>@VietnamTime(row.At)</td><td><a href="@($"/thiet-bi/{row.Id}")">@row.Name</a></td>
+            <td>@KindLabel(row.Kind)</td><td>@(row.IP ?? "Chưa ghi nhận")</td>
+            <td><span class="status @(row.Rtt.HasValue?"up":"down")">@(row.Rtt.HasValue?$"{row.Rtt} ms":"Không phản hồi Ping")</span></td></tr>
+        }</tbody></table></div>
+    }
+</section>
+<section>
+    <h2>Lịch sử Ping đã gộp theo giờ</h2>
+    <p>Tổng hợp theo cùng bộ lọc. Độ trễ trung bình tính trên các lần có phản hồi.</p>
+    @if(archive.Count==0){<p>Chưa có giờ đã gộp cho lựa chọn này.</p>}
+    @foreach(var h in archive){<article class="job-row">@VietnamTime(h.At) · @h.Ok/@h.Total phản hồi · @(h.Ok==0?"—":$"{(double)h.Sum/h.Ok:0.#} ms")</article>}
+</section>
+@code {
+    [SupplyParameterFromQuery(Name="device")] public int? RequestedDevice {get;set;}
+    int? previousRequest;
+    int selected;
+    string typeFilter="";
+    record Choice(int Id,string Name,string IP,string Kind);
+    record PingRow(DateTime At,int Id,string Name,string Kind,string? IP,long? Rtt);
+    List<Choice> choices=[];
+    List<string> kinds=[];
+    List<PingRow> recent=[];
+    List<(DateTime At,long Total,long Ok,long Sum)> archive=[];
+    string SelectedKind=>typeFilter.Length==0?"":typeFilter[5..];
+    static string KindLabel(string value)=>value.Length==0?"Chưa phân loại":value;
+    IEnumerable<Choice> VisibleDevices=>choices.Where(d=>typeFilter.Length==0 || string.Equals(d.Kind,SelectedKind,StringComparison.OrdinalIgnoreCase));
+    protected override bool AutoRefresh=>true;
+    protected override void OnParametersSet(){
+        if(RequestedDevice==previousRequest)return;
+        previousRequest=RequestedDevice;
+        typeFilter="";selected=RequestedDevice??0;
+        if(admin)RefreshSelection();
+    }
+    void ChangeType(){selected=0;RefreshSelection();}
+    void RefreshSelection()=>Act(()=>RequireEdit());
+    protected override void Reload(){
+        choices=Db.Read("SELECT Id,Name,IP,LTRIM(RTRIM(Kind)) FROM Devices ORDER BY Name,Id",r=>new Choice(r.GetInt32(0),r.GetString(1),r.GetString(2),r.GetString(3)));
+        kinds=choices.Select(d=>d.Kind).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(k=>k.Length==0).ThenBy(k=>k).ToList();
+        if(typeFilter.Length!=0 && !kinds.Contains(SelectedKind,StringComparer.OrdinalIgnoreCase))kinds.Add(SelectedKind);
+        if(selected!=0 && !VisibleDevices.Any(d=>d.Id==selected)){
+            recent.Clear();archive.Clear();return;
+        }
+        const string filter=" WHERE (@p0=0 OR d.Id=@p0) AND (@p1=1 OR LTRIM(RTRIM(d.Kind)) COLLATE Latin1_General_100_CI_AS=@p2) ";
+        recent=Db.Read("SELECT TOP(20) c.At,d.Id,d.Name,LTRIM(RTRIM(d.Kind)),c.ObservedIP,c.RTT FROM Checks c JOIN Devices d ON d.Id=c.DeviceId"+filter+"ORDER BY c.Id DESC",
+            r=>new PingRow(r.GetDateTime(0),r.GetInt32(1),r.GetString(2),r.GetString(3),r.IsDBNull(4)?null:r.GetString(4),r.IsDBNull(5)?null:r.GetInt64(5)),selected,typeFilter.Length==0,SelectedKind);
+        archive=Db.Read("SELECT TOP(168) h.Bucket,SUM(h.Total),SUM(h.Replies),SUM(h.RttSum) FROM HourlyPing h JOIN Devices d ON d.Id=h.DeviceId"+filter+"GROUP BY h.Bucket ORDER BY h.Bucket DESC",
+            r=>(r.GetDateTime(0),r.GetInt64(1),r.GetInt64(2),r.GetInt64(3)),selected,typeFilter.Length==0,SelectedKind);
+    }
+}

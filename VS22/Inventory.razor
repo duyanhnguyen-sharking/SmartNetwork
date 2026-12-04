@@ -1,0 +1,50 @@
+@page "/thiet-bi"
+@inherits NetworkPage
+
+
+<output aria-live="polite">@(refreshMessage ?? message)</output>
+<section id="inventory"><div class="panel-title"><h2>Danh mục thiết bị</h2><input aria-label="Tìm thiết bị" placeholder="Tìm tên, IP hoặc vị trí" @bind="query" @bind:event="oninput"/></div>
+<label>Vị trí <select @bind="location"><option value="">Tất cả</option>@foreach(var place in devices.Select(d=>d.Room).Distinct().Order()){<option>@place</option>}</select></label>
+<label>Trạng thái <select @bind="status"><option value="">Tất cả</option><option>Có phản hồi</option><option>Không phản hồi</option><option>Chưa kiểm tra</option><option>Dữ liệu đã cũ</option><option>Đã dừng định kỳ</option><option>Đang bảo trì</option></select></label>
+<p>@Filtered.Count() thiết bị · <a href="/quan-ly-phong">Nhập CSV và quản lý theo phòng</a></p>
+<table class="device-table"><thead><tr><th>Tên thiết bị</th><th>Địa chỉ IP</th><th>Vị trí</th><th>Trạng thái qua Ping</th><th>Thao tác</th></tr></thead><tbody>
+@foreach(var d in Filtered){
+<tr><td><a href="@($"/thiet-bi/{d.Id}")">@d.Name</a>
+<small style="display:block">@d.Kind @d.Maker @d.Model @d.AssetTag</small>
+@if(d.NextMaintenance is DateTime due){<small style="display:block">Bảo trì tiếp theo · @due.ToString("dd/MM/yyyy")</small>}</td><td><code>@d.IP</code>
+@if(visits.TryGetValue(d.IP,out var visit)){
+<details><summary>Truy cập web</summary><small>@visit.OS · @visit.Browser<br/>Lần đầu: @VietnamTime(visit.First)<br/>Gần nhất: @VietnamTime(visit.Last)</small></details>}
+</td><td>@d.Room</td><td><span class="status @(d.Status=="Không phản hồi"?"down":d.Status.EndsWith(" ms")?"up":"idle")">@(d.Status.EndsWith(" ms") ? $"Đang hoạt động · {d.Status}" : d.Status=="Không phản hồi" ? "Không phản hồi Ping" : d.Status)</span>@if(lastPing.TryGetValue(d.Id,out var seen)){<small style="display:block">Lần đo cuối: @VietnamTime(seen)</small>}</td><td>@if(admin){<button @onclick="()=>Edit(d)">Sửa</button><button @onclick="()=>PingDevice(d)">Ping</button>@if(admin){<button @onclick="()=>pending=d.Id">Xóa</button>}<button @onclick="()=>Monitor(d)">@(monitored.Contains(d.Id)?"Dừng định kỳ":"Ping định kỳ")</button>}</td></tr>}
+</tbody></table>
+@if(pending!=0){<p>Xóa thiết bị và các liên kết liên quan? <button @onclick="Delete">Xác nhận</button><button @onclick="()=>pending=0">Hủy</button></p>}
+@if(admin){<h2>@(id==0?"Thêm thiết bị":"Sửa thiết bị")</h2>
+<input aria-label="Tên" placeholder="Tên thiết bị" maxlength="100" @bind="name"/><input placeholder="Địa chỉ IPv4" @bind="ip"/><input placeholder="Tòa nhà / Tầng / Phòng" maxlength="100" @bind="room"/><div class="job-form">
+<label>Loại thiết bị <input @bind="kind" maxlength="80"/></label>
+<label>Hãng <input @bind="maker" maxlength="80"/></label>
+<label>Model <input @bind="model" maxlength="80"/></label>
+<label>Mã quản lý <input @bind="assetTag" maxlength="80"/></label>
+<label>Ngày lắp đặt <input type="date" @bind="installed"/></label>
+<label>Hạn bảo hành <input type="date" @bind="warranty"/></label>
+<label>Bảo trì tiếp theo <input type="date" @bind="nextMaintenance"/></label></div>
+<button @onclick="Save">Lưu thiết bị</button><button @onclick="Reset">Làm mới</button>}</section>
+
+
+
+@code {
+    Dictionary<int,DateTime> lastPing=[];
+    record Visit(string IP,string OS,string Browser,DateTime First,DateTime Last);
+    Dictionary<string,Visit> visits=new();
+    protected override void Reload(){
+        base.Reload();
+        lastPing=Db.Read("SELECT DeviceId,MAX(At) FROM Checks GROUP BY DeviceId",r=>(r.GetInt32(0),r.GetDateTime(1))).ToDictionary(x=>x.Item1,x=>x.Item2);
+        visits=Db.Read("SELECT IP,COALESCE(ClientOS,N'Chưa rõ'),COALESCE(Browser,N'Chưa rõ'),FirstSeen,LastSeen FROM WebClients",
+            r=>new Visit(r.GetString(0),r.GetString(1),r.GetString(2),r.GetDateTime(3),r.GetDateTime(4))).ToDictionary(v=>v.IP);
+    }
+    string location="",status="";
+    IEnumerable<Device> Filtered=>devices.Where(d=>
+        (location=="" || d.Room==location) &&
+        (status=="" || status==d.Status || (status=="Có phản hồi" && d.Status.EndsWith(" ms"))) &&
+        $"{d.Name} {d.IP} {d.Room} {d.AssetTag}".Contains(query.Trim(),StringComparison.OrdinalIgnoreCase)).OrderBy(d=>d.Name);
+    protected override bool AutoRefresh => true;
+    
+}

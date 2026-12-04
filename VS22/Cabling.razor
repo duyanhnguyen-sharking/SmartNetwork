@@ -1,0 +1,43 @@
+@page "/ha-tang"
+@inherits NetworkPage
+<section><h1>Hạ tầng vật lý</h1><p>Ghi mã dây, tủ và cổng ở hai đầu theo nhãn thực tế. Sơ đồ kết nối logic được quản lý tại Kết nối mạng.</p>
+<div class="job-form">
+<label>Mã dây<input maxlength="80" @bind="vCode"/></label>
+<label>Tủ mạng<input maxlength="100" @bind="vRack"/></label>
+<label>Thiết bị đầu A<select @bind="vSrc"><option value="0">Chọn thiết bị</option>@foreach(var d in devices){<option value="@d.Id">@d.Name · @d.IP</option>}</select></label>
+<label>Cổng A<input maxlength="50" @bind="vSrcPort"/></label>
+<label>Thiết bị đầu B<select @bind="vDst"><option value="0">Chọn thiết bị</option>@foreach(var d in devices){<option value="@d.Id">@d.Name · @d.IP</option>}</select></label>
+<label>Cổng B<input maxlength="50" @bind="vDstPort"/></label>
+<button @onclick="SaveRow">@(editing==0?"Thêm mới":"Lưu thay đổi")</button>
+@if(editing!=0){<button @onclick="ResetForm">Hủy sửa</button>}</div>
+<output role="status">@message</output>
+@if(rows.Count==0){<p>Chưa có bản ghi.</p>}else{
+<table><thead><tr><th>Mã dây</th><th>Tủ mạng</th><th>Thiết bị đầu A</th><th>Cổng A</th><th>Thiết bị đầu B</th><th>Cổng B</th><th>Thao tác</th></tr></thead><tbody>
+@foreach(var r in rows){<tr><td>@r.Code</td><td>@r.Rack</td><td>@Label(r.Src)</td><td>@r.SrcPort</td><td>@Label(r.Dst)</td><td>@r.DstPort</td><td><button @onclick="()=>EditRow(r)">Sửa</button><button @onclick="()=>remove=r.Key">Xóa</button>
+@if(remove==r.Key){<button @onclick="()=>DeleteRow(r.Key)">Xác nhận xóa</button><button @onclick="()=>remove=0">Hủy</button>}</td></tr>}
+</tbody></table>}</section>
+@code {
+    record Row(int Key,string Code, string Rack, int Src, string SrcPort, int Dst, string DstPort);
+    List<Row> rows=[];
+    int editing,remove;
+    string vCode="";
+    string vRack="";
+    int vSrc=0;
+    string vSrcPort="";
+    int vDst=0;
+    string vDstPort="";
+    protected override void Reload(){
+        base.Reload();
+        rows=Db.Read("SELECT Id,Code,Rack,Src,SrcPort,Dst,DstPort FROM CableInventory ORDER BY Id",r=>new Row(r.GetInt32(0),r.GetString(1),r.GetString(2),r.GetInt32(3),r.GetString(4),r.GetInt32(5),r.GetString(6)));
+    }
+    void EditRow(Row r){editing=r.Key;vCode=r.Code; vRack=r.Rack; vSrc=r.Src; vSrcPort=r.SrcPort; vDst=r.Dst; vDstPort=r.DstPort;}
+    void ResetForm(){editing=0;vCode=""; vRack=""; vSrc=0; vSrcPort=""; vDst=0; vDstPort="";}
+    void SaveRow(){
+        if(string.IsNullOrWhiteSpace(vCode) || string.IsNullOrWhiteSpace(vRack) || vSrc<=0 || string.IsNullOrWhiteSpace(vSrcPort) || vDst<=0 || string.IsNullOrWhiteSpace(vDstPort)){message="Nhập đủ các trường và chọn giá trị hợp lệ.";return;}
+        if(vSrc==vDst){message="Chọn hai thiết bị khác nhau.";return;}
+        Act(()=>{RequireEdit();Db.Run("SET XACT_ABORT ON; BEGIN TRAN; IF EXISTS(SELECT 1 FROM CableInventory WITH(UPDLOCK,HOLDLOCK) WHERE Id<>@p6 AND ((Src=@p2 AND SrcPort=@p3) OR (Dst=@p2 AND DstPort=@p3) OR (Src=@p4 AND SrcPort=@p5) OR (Dst=@p4 AND DstPort=@p5))) THROW 51000,'Port in use',1; IF @p6=0 INSERT CableInventory(Code,Rack,Src,SrcPort,Dst,DstPort) VALUES(@p0,@p1,@p2,@p3,@p4,@p5); ELSE UPDATE CableInventory SET Code=@p0,Rack=@p1,Src=@p2,SrcPort=@p3,Dst=@p4,DstPort=@p5 WHERE Id=@p6; COMMIT;",vCode.Trim(),vRack.Trim(),vSrc,vSrcPort.Trim(),vDst,vDstPort.Trim(),editing);ResetForm();});
+        if(message=="")message="Đã lưu.";
+    }
+    void DeleteRow(int item)=>Act(()=>{RequireEdit();Db.Run("DELETE CableInventory WHERE Id=@p0",item);remove=0;if(editing==item)ResetForm();});
+    
+}

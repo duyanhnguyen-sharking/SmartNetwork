@@ -1,0 +1,127 @@
+@page "/chat-luong"
+@inherits NetworkPage
+<section><h1>Chất lượng kết nối</h1>
+<label>Thiết bị <select @bind="selected" @bind:after="ResetTrend">@foreach(var d in choices){<option value="@d.Id">@d.Name</option>}</select></label>
+<div class="trend-layout"><div><h2>Độ trễ Ping (ms)</h2><strong>Đợt @(viewBatch+1) · @points.Count/40 lần đo · @(archive.HasValue?"Lịch sử":"Đang ghi")</strong>
+@if(points.Count==0){<p>Đang chờ lần Ping đầu tiên của đợt.</p>}else{
+<p>Đỉnh thang đo @peak ms · Dấu × chỉ lần không phản hồi. Rê chuột theo trục thời gian hoặc nhấn Tab để xem từng lần đo.</p>
+<svg viewBox="0 0 700 135" style="width:100%;max-height:220px;background:#f3f6fa" role="group" aria-label="Độ trễ theo thời gian">
+<path d="M10 10V110H690 M10 60H690" stroke="#bcc8da" fill="none"/>
+@for(int i=0;i<points.Count;i++){
+var p=points[i];var x=X(p);
+if(p.Rtt is long ms){
+var y=Y(ms);
+if(i>0 && points[i-1].Rtt is long previous){<line x1="@X(points[i-1])" y1="@Y(previous)" x2="@x" y2="@y" stroke="#355f9c" stroke-width="2"/>}
+<circle cx="@x" cy="@y" r="3" fill="#204a85"><title>@VietnamTime(p.At) · @ms ms</title></circle>
+}else{<g transform="translate(@x 121)"><title>@VietnamTime(p.At) · Không phản hồi Ping</title><path d="M-3 -3L3 3M-3 3L3 -3" stroke="#a24e31" stroke-width="2"/></g>}
+}
+@for(int i=0;i<points.Count;i++){
+    var sample=points[i];
+    var x=X(sample);
+    var left=i==0?0:(X(points[i-1])+x)/2;
+    var right=i==points.Count-1?700:(x+X(points[i+1]))/2;
+    var detail=Describe(i);
+    <g class="ping-probe" tabindex="0" role="group" aria-label="@detail">
+        <rect x="@left" y="0" width="@Math.Max(1,right-left)" height="135" fill="transparent"/>
+        <g class="ping-detail" pointer-events="none">
+            <line x1="@x" y1="4" x2="@x" y2="132" stroke="#687c92" stroke-dasharray="2 3"/>
+            <foreignObject x="@Math.Clamp(x-90,2,500)" y="@(sample.Rtt is long r && Y(r)<60 ? 72 : 3)" width="198" height="56">
+                <div class="ping-caption"><strong>@VietnamTime(sample.At)</strong><br/>@detail</div>
+            </foreignObject>
+        </g>
+    </g>
+}
+</svg><div style="display:flex;justify-content:space-between"><small>@VietnamTime(points[0].At)</small><small>@VietnamTime(points[^1].At)</small></div>}
+</div><aside class="trend-archive"><h3>Lịch sử đợt Ping</h3>
+@if(AvailableBatches==0){<p>Đợt đầu xuất hiện khi đủ 40 lần đo.</p>}
+else{
+@foreach(var index in Enumerable.Range(0,Math.Min(5,AvailableBatches-page*5))){
+    var number=completed-page*5-index;
+    <button @onclick="()=>ShowBatch(number-1)">Đợt @number · 40 mẫu</button>
+}
+<div><button disabled="@(page==0)" @onclick="()=>page--">Mới hơn</button><button disabled="@((page+1)*5>=AvailableBatches)" @onclick="()=>page++">Cũ hơn</button></div>
+}
+@if(archive.HasValue){<button @onclick="ResetTrend">Về đợt đang ghi</button>}
+</aside></div>
+<p>Tỷ lệ phản hồi trong tối đa 40 lần Ping gần nhất của từng thiết bị. Cập nhật mỗi 3 giây.</p><output>@refreshMessage</output>
+@foreach(var row in samples){<article class="job-row"><strong>@row.Name</strong>
+@if(row.Total==0){<small>Chưa kiểm tra</small>}else{<div><progress value="@row.Ok" max="@row.Total"></progress> @row.Ok/@row.Total lần phản hồi · @((100d*row.Ok/row.Total).ToString("0.#"))%</div>}</article>}</section>
+<section><h2>Tổng hợp 24 giờ gần nhất</h2>
+<p>Xếp theo tỷ lệ phản hồi thấp nhất. Thời lượng tính từ lần Ping trượt thứ ba, giới hạn trong 24 giờ quan sát. Với cảnh báo còn mở, thời lượng tính đến lần đo gần nhất.</p>
+<div style="overflow-x:auto"><table><thead><tr><th>Thiết bị</th><th>Phản hồi / lần đo</th><th>Tỷ lệ</th><th>Độ trễ trung bình</th><th>Đợt cảnh báo</th><th>Đợt dài nhất</th></tr></thead><tbody>
+@foreach(var d in daily){
+    <tr><td>@d.Name</td><td>@d.Ok / @d.Total</td><td>@(d.Total==0?"Chưa đo":$"{100d*d.Ok/d.Total:0.#}%")</td><td>@(d.Mean is double ms?$"{ms:0.#} ms":"—")</td><td>@d.Alerts</td><td>@(d.Alerts==0?"—":TimeSpan.FromSeconds(d.Seconds).ToString("g"))</td></tr>
+}
+</tbody></table></div></section>
+<section><h2>Lịch sử cảnh báo</h2><p>Cảnh báo mở sau 3 lần liên tiếp không phản hồi Ping ngoài thời gian bảo trì. Cảnh báo đóng khi máy phản hồi hoặc ghi nhận mẫu trong thời gian bảo trì.</p>
+@if(alerts.Count==0){<p>Chưa ghi nhận chuỗi 3 lần mất phản hồi.</p>}
+@foreach(var x in alerts){<article class="job-row"><a href="@($"/thiet-bi/{x.Device}")">@x.Name</a><small>Cảnh báo lúc @VietnamTime(x.Start) · @x.Count lần liên tiếp</small>
+@(x.End is DateTime end ? "Kết thúc cảnh báo · "+VietnamTime(end) : "Đang cảnh báo")</article>}</section>
+@code {
+    record Daily(string Name,int Ok,int Total,double? Mean,int Alerts,int Seconds);
+    List<Daily> daily=[];
+    record Reading(DateTime At,long? Rtt);
+    List<(int Id,string Name)> choices=[];
+    List<Reading> points=[];
+    int selected;
+    long peak;
+    int X(Reading p) => 10+(int)(680d*(p.At-points[0].At).Ticks/Math.Max(1L,(points[^1].At-points[0].At).Ticks));
+    int Y(long ms) => 110-(int)(100d*ms/peak);
+    string Describe(int i){
+        var current=points[i].Rtt;
+        var previous=i>0?points[i-1].Rtt:null;
+        if(current is null)return previous.HasValue?"Bắt đầu mất phản hồi Ping":"Không phản hồi Ping";
+        if(i==0)return $"{current} ms";
+        if(previous is null)return $"Phản hồi trở lại · {current} ms";
+        var delta=current.Value-previous.Value;
+        return delta==0?$"{current} ms · Không đổi":$"{current} ms · {(delta>0?"Tăng":"Giảm")} {Math.Abs(delta)} ms";
+    }
+    int completed,viewBatch,page,firstBatch;
+    int AvailableBatches=>Math.Max(0,completed-firstBatch);
+    int? archive;
+    void ResetTrend(){archive=null;page=0;ReadTrend();}
+    void ShowBatch(int index){archive=index;ReadTrend();}
+    void ReadTrend(){
+        var snapshot=Db.Read("SELECT COUNT(*),COALESCE(MAX(Id),CONVERT(bigint,0)),(SELECT ISNULL(SUM(Total),0) FROM HourlyPing WHERE DeviceId=@p0) FROM Checks WHERE DeviceId=@p0",
+            r=>(Count:r.GetInt32(0),Last:r.GetInt64(1),Archived:checked((int)r.GetInt64(2))),selected).Single();
+        int lifetime=checked(snapshot.Count+snapshot.Archived);
+        completed=lifetime/40;
+        firstBatch=(snapshot.Archived+39)/40;
+        if(archive>=completed || archive<firstBatch)archive=null;
+        page=Math.Min(page,Math.Max(0,(AvailableBatches-1)/5));
+        viewBatch=archive??completed;
+        int size=archive.HasValue?40:lifetime%40;
+        points=size==0?[]:Db.Read("SELECT At,RTT FROM Checks WHERE DeviceId=@p0 AND Id<=@p1 ORDER BY Id OFFSET @p2 ROWS FETCH NEXT @p3 ROWS ONLY",
+            r=>new Reading(r.GetDateTime(0),r.IsDBNull(1)?null:r.GetInt64(1)),selected,snapshot.Last,viewBatch*40-snapshot.Archived,size);
+        peak=Math.Max(1,points.Select(p=>p.Rtt??0).DefaultIfEmpty().Max());
+    }
+    record Sample(string Name,int Ok,int Total);
+    record Alert(int Device,string Name,DateTime Start,int Count,DateTime? End);
+    List<Sample> samples=[];
+    List<Alert> alerts=[];
+    protected override bool AutoRefresh=>true;
+    protected override void Reload(){
+        choices=Db.Read("SELECT Id,Name FROM Devices ORDER BY Name,Id",r=>(r.GetInt32(0),r.GetString(1)));
+        if(!choices.Any(d=>d.Id==selected))selected=choices.FirstOrDefault().Id;
+        ReadTrend();
+        samples=Db.Read("SELECT d.Name,COUNT(c.RTT),COUNT(c.Id) FROM Devices d OUTER APPLY(SELECT TOP(40) Id,RTT FROM Checks WHERE DeviceId=d.Id ORDER BY Id DESC)c GROUP BY d.Id,d.Name ORDER BY d.Name",r=>new Sample(r.GetString(0),r.GetInt32(1),r.GetInt32(2)));
+        daily=Db.Read(@"
+            DECLARE @end datetime2=SYSUTCDATETIME();
+            DECLARE @start datetime2=DATEADD(day,-1,@end);
+            WITH totals AS (
+                SELECT DeviceId,MAX(At) LastSample,COUNT(*) Total,COUNT(RTT) Ok,AVG(CONVERT(float,RTT)) Mean
+                FROM Checks WHERE At BETWEEN @start AND @end GROUP BY DeviceId
+            ), incidents AS (
+                SELECT e.DeviceId,COUNT(*) Alerts,MAX(DATEDIFF(second,
+                    CASE WHEN Opened<@start THEN @start ELSE Opened END,COALESCE(Recovered,t.LastSample))) Seconds
+                FROM dbo.PingEpisodes e JOIN totals t ON e.DeviceId=t.DeviceId WHERE Opened<=@end AND COALESCE(Recovered,t.LastSample)>=@start GROUP BY e.DeviceId
+            )
+            SELECT d.Name,ISNULL(t.Ok,0),ISNULL(t.Total,0),t.Mean,ISNULL(i.Alerts,0),ISNULL(i.Seconds,0)
+            FROM Devices d LEFT JOIN totals t ON t.DeviceId=d.Id LEFT JOIN incidents i ON i.DeviceId=d.Id
+            ORDER BY CASE WHEN t.Total IS NULL THEN 1 ELSE 0 END,1.0*t.Ok/t.Total,d.Name,d.Id
+            ",r=>new Daily(r.GetString(0),r.GetInt32(1),r.GetInt32(2),r.IsDBNull(3)?null:r.GetDouble(3),r.GetInt32(4),r.GetInt32(5)));
+        alerts=Db.Read(@"
+            SELECT TOP(100) d.Id,d.Name,e.Opened,e.Failures,e.Recovered FROM dbo.PingEpisodes e JOIN Devices d ON d.Id=e.DeviceId ORDER BY e.LastId DESC
+            ",r=>new Alert(r.GetInt32(0),r.GetString(1),r.GetDateTime(2),r.GetInt32(3),r.IsDBNull(4)?null:r.GetDateTime(4)));
+    }
+}

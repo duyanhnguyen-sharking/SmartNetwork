@@ -1,0 +1,57 @@
+@page "/quan-ly-phong"
+@inherits NetworkPage
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.VisualBasic.FileIO
+<section><h1>Quản lý hàng loạt theo phòng</h1><OpsNav/>
+<div class="job-form"><label>Phòng<select @bind="place"><option value="">Chọn phòng</option>@foreach(var group in devices.Select(d=>d.Room).Distinct().Order()){<option>@group</option>}</select></label>
+<label>Chu kỳ Ping<select @bind="seconds">@foreach(var n in intervals){<option value="@n">@n giây</option>}</select></label>
+<button disabled="@(place=="")" @onclick="()=>Apply(true)">Bật Ping cho phòng</button><button disabled="@(place=="")" @onclick="()=>Apply(false)">Dừng Ping cho phòng</button></div>
+@if(place!=""){<p>@devices.Count(d=>d.Room==place) thiết bị thuộc @place</p>}
+<h2>Nhập danh mục CSV</h2><p>Chọn tệp UTF-8 có dòng đầu <code>Name,IP,Room</code>, ví dụ một dòng dữ liệu là <code>Máy 01,192.168.1.20,A203</code>. Thiết bị mới sẽ ở chế độ kiểm tra thủ công.</p>
+<InputFile OnChange="Preview" accept=".csv,text/csv"/>
+@if(rows.Count>0){<p>@rows.Count dòng · @rows.Count(r=>r.Warning=="") có thể thêm</p>
+<div style="max-height:20rem;overflow:auto"><table><thead><tr><th>Tên</th><th>IP</th><th>Phòng</th><th>Kết quả</th></tr></thead><tbody>
+@foreach(var r in rows){<tr><td>@r.Name</td><td>@r.IP</td><td>@r.Room</td><td>@(r.Warning==""?"Sẵn sàng":r.Warning)</td></tr>}</tbody></table></div>
+<button disabled="@(!rows.Any(r=>r.Warning==""))" @onclick="Import">Nhập các dòng hợp lệ</button>}
+<output role="status">@message</output></section>
+@code{
+    string place="";
+    int seconds=3;
+    int[] intervals=[3,15,30,60,300];
+    record Row(string Name,string IP,string Room,string Warning);
+    List<Row> rows=[];
+    void Apply(bool enabled){
+        if(place==""||!intervals.Contains(seconds))return;
+        Act(()=>{RequireEdit();Db.Run("UPDATE Devices SET Monitored=@p0,IntervalSec=CASE WHEN @p0=1 THEN @p1 ELSE IntervalSec END WHERE Room=@p2",enabled,seconds,place);});
+        if(message=="")message="Đã cập nhật phòng "+place;
+    }
+    async Task Preview(InputFileChangeEventArgs e){
+        RequireEdit();rows.Clear();message="";
+        try{
+            using var memory=new MemoryStream();
+            await using(var input=e.File.OpenReadStream(1024*1024)){await input.CopyToAsync(memory);}
+            memory.Position=0;
+            using var parser=new TextFieldParser(memory,System.Text.Encoding.UTF8);
+            parser.SetDelimiters(",");parser.HasFieldsEnclosedInQuotes=true;
+            var header=parser.ReadFields();
+            if(header==null || !header.SequenceEqual(new[]{"Name","IP","Room"},StringComparer.OrdinalIgnoreCase)){message="Dòng đầu phải là Name,IP,Room.";return;}
+            var seen=devices.Select(d=>d.IP).ToHashSet();
+            while(!parser.EndOfData){
+                var cells=parser.ReadFields()??[];
+                var n=cells.ElementAtOrDefault(0)?.Trim()??"";
+                var address=cells.ElementAtOrDefault(1)?.Trim()??"";
+                var roomName=cells.ElementAtOrDefault(2)?.Trim()??"";
+                var warning="";
+                if(cells.Length!=3 || n.Length is 0 or >100 || roomName.Length is 0 or >100 || !System.Net.IPAddress.TryParse(address,out var parsed) || parsed.AddressFamily!=System.Net.Sockets.AddressFamily.InterNetwork || parsed.ToString()!=address)warning="Kiểm tra tên, IPv4 và phòng";
+                else if(!seen.Add(address))warning="IP đã có hoặc lặp trong tệp";
+                rows.Add(new(n,address,roomName,warning));
+            }
+        }catch(Exception ex) when(ex is IOException or MalformedLineException){rows.Clear();message="Không đọc được CSV. Kiểm tra dấu ngoặc kép và giới hạn 1 MB.";}
+    }
+    void Import(){
+        var payload=System.Text.Json.JsonSerializer.Serialize(rows.Where(r=>r.Warning=="").Select(r=>new{r.Name,r.IP,r.Room}));
+        var count=0;
+        Act(()=>{RequireEdit();count=Db.Read("INSERT Devices(Name,IP,Room) SELECT x.Name,x.IP,x.Room FROM OPENJSON(@p0) WITH(Name nvarchar(100),IP varchar(45),Room nvarchar(100)) x WHERE NOT EXISTS(SELECT 1 FROM Devices WITH(UPDLOCK,HOLDLOCK) WHERE IP=x.IP); SELECT @@ROWCOUNT;",r=>r.GetInt32(0),payload).Single();});
+        if(message==""){rows.Clear();message=$"Đã thêm {count} thiết bị.";}
+    }
+}

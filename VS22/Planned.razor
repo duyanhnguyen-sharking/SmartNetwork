@@ -1,0 +1,23 @@
+@page "/lich-bao-tri"
+@inherits NetworkPage
+<section><h1>Lịch bảo trì dự kiến</h1><OpsNav/><div class="job-form"><label>Thiết bị<select @bind="target"><option value="0">Chọn thiết bị</option>@foreach(var d in devices){<option value="@d.Id">@d.Name</option>}</select></label>
+<label>Bắt đầu (giờ Việt Nam)<input type="datetime-local" @bind="starts"/></label><label>Số phút<input type="number" @bind="minutes" min="1" max="10080"/></label>
+<button @onclick="Schedule">Lưu lịch bảo trì</button></div><output>@(refreshMessage??message)</output>
+<p>Trong thời gian bảo trì, máy vẫn được đo Ping. Ba lần mất phản hồi liên tiếp sau bảo trì sẽ mở cảnh báo mới.</p>
+@foreach(var w in windows){<article class="job-row"><strong>@w.Name</strong> · @VietnamTime(w.Start) → @VietnamTime(w.End)
+@if(w.End>DateTime.UtcNow){<button @onclick="()=>Finish(w.Id)">@(w.Start>DateTime.UtcNow?"Hủy lịch":"Kết thúc sớm")</button>}</article>}</section>
+@code{
+    record Window(long Id,string Name,DateTime Start,DateTime End);
+    int target,minutes=10;
+    DateTime starts=DateTime.UtcNow.AddHours(7);
+    List<Window> windows=[];
+    protected override bool AutoRefresh=>true;
+    protected override void Reload(){base.Reload();windows=Db.Read("SELECT TOP(100) w.Id,d.Name,Starts,Ends FROM MaintenanceWindow w JOIN Devices d ON d.Id=w.DeviceId ORDER BY Ends DESC",r=>new Window(r.GetInt64(0),r.GetString(1),r.GetDateTime(2),r.GetDateTime(3)));}
+    void Schedule(){
+        var start=DateTime.SpecifyKind(starts.AddHours(-7),DateTimeKind.Utc);
+        if(target==0 || minutes is <1 or >10080 || start.AddMinutes(minutes)<=DateTime.UtcNow){message="Chọn thiết bị và khoảng bảo trì còn hiệu lực.";return;}
+        if(start<DateTime.UtcNow)start=DateTime.UtcNow;
+        Act(()=>{RequireEdit();Db.Run("INSERT MaintenanceWindow(DeviceId,Starts,Ends,Actor) SELECT @p0,@p1,@p2,@p3 WHERE NOT EXISTS(SELECT 1 FROM MaintenanceWindow WITH(UPDLOCK,HOLDLOCK) WHERE DeviceId=@p0 AND Starts<@p2 AND Ends>@p1); IF @@ROWCOUNT=0 THROW 51001,'Overlap',1;",target,start,start.AddMinutes(minutes),username);});
+    }
+    void Finish(long key)=>Act(()=>{RequireEdit();Db.Run("DECLARE @now datetime2=SYSUTCDATETIME();DELETE MaintenanceWindow WHERE Id=@p0 AND Starts>=@now;UPDATE MaintenanceWindow SET Ends=@now WHERE Id=@p0 AND Starts<@now AND Ends>@now",key);});
+}

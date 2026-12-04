@@ -1,0 +1,45 @@
+@page "/ket-noi"
+@inherits NetworkPage
+
+<output aria-live="polite">@message</output>
+<section id="network"><h2>Kết nối mạng</h2>
+<p>Mỗi đường nối biểu thị một liên kết hai chiều đã khai báo. Khi mô phỏng ngắt thiết bị, các liên kết qua thiết bị đó chuyển sang nét đứt.</p><section class="topology-panel">
+    <div class="panel-title"><div><h3>Kết nối quanh một thiết bị</h3><small>Mỗi đường là liên kết trực tiếp đã khai báo.</small></div>
+    <label>Tìm thiết bị <input placeholder="Tên hoặc IP" @bind="deviceSearch" @bind:event="oninput"/></label></div>
+    <label>Thiết bị trung tâm
+        <select @bind="focusId" @bind:after="ClearImpact">
+            @foreach(var d in devices.Where(d=>(d.Name+" "+d.IP).Contains(deviceSearch,StringComparison.OrdinalIgnoreCase)).OrderBy(d=>d.Name)){
+                <option value="@d.Id">@d.Name · @d.IP</option>
+            }
+        </select>
+    </label>
+    <LanMap Devices="devices" Edges="edges" FocusId="focusId" Excluded="@(showImpact && route==impactText ? b : 0)" Lost="@(showImpact && route==impactText ? lost : new HashSet<int>())"/>
+</section><details><summary>Danh sách liên kết và chi phí</summary>@foreach(var e in edges){<p>@Label(e.A)　↔　@Label(e.B)　<small>Chi phí @e.Cost</small></p>}
+</details><label>Từ <select @bind="a" @bind:after="ClearImpact"><option value="0">Chọn thiết bị</option>@foreach(var d in devices){<option value="@d.Id">@d.Name</option>}</select></label>
+<label>Đến <select @bind="b" @bind:after="ClearImpact"><option value="0">Chọn thiết bị</option>@foreach(var d in devices){<option value="@d.Id">@d.Name</option>}</select></label>
+<label>Chi phí <input type="number" min="1" style="width:72px" @bind="cost"/></label>
+@if(admin){<button @onclick="Link">Lưu liên kết</button>}<button @onclick="()=>Route(false)">Tìm đường ít chặng nhất</button><button @onclick="()=>Route(true)">Tìm đường có chi phí thấp nhất</button><button @onclick="Simulate">Giả lập ngắt thiết bị đích</button><output>@route</output>
+@if(showImpact && route == impactText){<h3>Thiết bị còn liên lạc được từ @Label(a)</h3><p>“Mất đường từ nguồn” nghĩa là thiết bị không còn đường đi từ thiết bị nguồn sau mô phỏng. Những thiết bị đó vẫn có thể kết nối với nhau qua các đường khác.</p><div class="impact-grid">@foreach(var d in devices){
+var state = d.Id==b ? ("chip-off","Giả lập ngắt") : lost.Contains(d.Id) ? ("chip-loss","Mất đường từ nguồn") : connected.Contains(d.Id) ? ("chip-ok","Còn đường đi") : ("","Ngoài nhóm ban đầu");
+<div class="node-card @state.Item1"><strong>@d.Name</strong><small>@state.Item2</small></div>}</div>}</section>
+@code {
+    int focusId;
+    string deviceSearch="";
+    protected override void Reload(){base.Reload();if(!devices.Any(d=>d.Id==focusId))focusId=devices.FirstOrDefault()?.Id??0;}
+    bool showImpact;
+    string impactText="";
+    HashSet<int> connected=[],lost=[];
+    void ClearImpact(){showImpact=false;route="";}
+    void Simulate(){
+        Impact();
+        showImpact=a!=b && devices.Any(d=>d.Id==a) && devices.Any(d=>d.Id==b);
+        if(!showImpact)return;
+        impactText=route;
+        connected=Reach(a,b);
+        lost=Reach(a,0);
+        lost.ExceptWith(connected);
+        lost.Remove(b);
+    }
+}
+
+

@@ -1,0 +1,79 @@
+@inherits NetworkPage
+@using System.Net
+<section><h2>Kiểm tra phân bổ IP</h2>
+<label>Vùng cần kiểm tra <select @bind="zone" @bind:after="Choose"><option value="0">Chọn vùng mạng</option>@foreach(var z in zones){<option value="@z.Id">@z.Title · VLAN @z.Vlan · @z.Cidr</option>}</select></label>
+@if(Current is {} zinfo){
+<p>So sánh địa chỉ trong danh mục và địa chỉ LAN gần nhất theo MAC với <strong>@zinfo.Cidr</strong>.</p>
+<table><thead><tr><th>Thiết bị</th><th>IP danh mục</th><th>Quan sát LAN theo MAC gần nhất</th><th>Kết quả</th></tr></thead><tbody>
+@foreach(var d in members){<tr><td><a href="@($"/thiet-bi/{d.Id}")">@d.Name</a></td><td>@d.IP</td><td>@(d.SeenIP??"Chưa ghi nhận") @if(d.At is DateTime at){<small>@VietnamTime(at)</small>}</td><td>@Verdict(d)</td></tr>}
+</tbody></table>
+@if(members.Count==0){<p>Chưa gán thiết bị vào vùng này.</p>}
+<h3>Địa chỉ giữ chỗ</h3>
+@foreach(var r in reserved){<div class="job-row">@r.IP · @r.Purpose <button @onclick="()=>Release(r.IP)">Bỏ giữ chỗ</button></div>}
+<label>IPv4 <input @bind="candidate" placeholder="192.168.20.15"/></label>
+<button @onclick="Lookup">Tra địa chỉ</button>
+<label>Mục đích <input maxlength="100" @bind="purpose" placeholder="Máy in phòng A203"/></label><button @onclick="Reserve">Giữ chỗ</button>
+}
+<output role="status">@(refreshMessage??notice)</output></section>
+@code{
+    record Zone(int Id,string Title,int Vlan,string Cidr);
+    record Member(int Id,string Name,string IP,string? SeenIP,DateTime? At);
+    List<Zone> zones=[];
+    List<Member> members=[];
+    List<(string IP,string Purpose)> reserved=[];
+    int zone;
+    string candidate="",purpose="",notice="";
+    Zone? Current=>zones.Find(z=>z.Id==zone);
+    protected override bool AutoRefresh=>true;
+    protected override void Reload(){
+        zones=Db.Read("SELECT Id,Title,Vlan,Cidr FROM NetworkPlans ORDER BY Title",r=>new Zone(r.GetInt32(0),r.GetString(1),r.GetInt32(2),r.GetString(3)));
+        if(Current==null){zone=0;return;}
+        members=Db.Read(@"
+            SELECT d.Id,d.Name,d.IP,l.IP,l.LastSeen FROM DevicePlan m JOIN Devices d ON d.Id=m.DeviceId
+            OUTER APPLY(SELECT TOP(1) c.ObservedMac FROM Checks c WHERE c.DeviceId=d.Id AND c.ObservedMac IS NOT NULL ORDER BY c.Id DESC) stamp
+            OUTER APPLY(SELECT TOP(1) ip,LastSeen FROM LanIdentity WHERE Mac=stamp.ObservedMac OR IP=d.IP ORDER BY LastSeen DESC,Mac) l
+            WHERE m.PlanId=@p0 ORDER BY d.Name,d.Id
+            ",r=>new Member(r.GetInt32(0),r.GetString(1),r.GetString(2),r.IsDBNull(3)?null:r.GetString(3),r.IsDBNull(4)?null:r.GetDateTime(4)),zone);
+        reserved=Db.Read("SELECT IP,Purpose FROM IPReservation WHERE PlanId=@p0 ORDER BY IP",r=>(r.GetString(0),r.GetString(1)),zone);
+    }
+    static bool Usable(string cidr,string ip){
+        if(!IPNetwork.TryParse(cidr,out var net) || !IPAddress.TryParse(ip,out var addr) || addr.ToString()!=ip || addr.GetAddressBytes().Length!=4 || !net.Contains(addr))return false;
+        if(net.PrefixLength>=31)return true;
+        var bytes=addr.GetAddressBytes();
+        uint n=System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes);
+        uint hostMask=uint.MaxValue>>net.PrefixLength;
+        uint host=n & hostMask;
+        return host!=0 && host!=hostMask;
+    }
+    string Verdict(Member d){
+        var cidr=Current!.Cidr;
+        if(!Usable(cidr,d.IP))return "IP danh mục ngoài dải hoặc là địa chỉ mạng/broadcast";
+        if(d.SeenIP!=null && !Usable(cidr,d.SeenIP))return "IP quan sát lệch dải";
+        if(reserved.Any(r=>r.IP==d.IP))return "Đã gán và còn giữ chỗ";
+        return d.SeenIP==null?"Đúng dải theo sổ":d.IP==d.SeenIP?"Khớp quy hoạch":"Đúng dải, IP quan sát đã khác";
+    }
+    void Choose(){candidate=purpose=notice="";Reload();}
+    bool Valid(){candidate=candidate.Trim();if(Current!=null && Usable(Current.Cidr,candidate))return true;notice="Nhập IPv4 dùng được trong vùng đã chọn.";return false;}
+    void Lookup(){
+        Reload();if(!Valid())return;
+        var entry=members.Find(x=>x.IP==candidate);
+        var reservation=reserved.Find(x=>x.IP==candidate);
+        notice=entry!=null?"Đã cấp theo sổ · "+entry.Name:reservation.IP!=null?"Đã giữ chỗ · "+reservation.Purpose:"Chưa cấp theo sổ của vùng này.";
+    }
+    void Reserve(){
+        RequireEdit();if(!Valid())return;
+        if(string.IsNullOrWhiteSpace(purpose)){notice="Nhập mục đích giữ chỗ.";return;}
+        Act(()=>Db.Run(@"
+            SET XACT_ABORT ON; BEGIN TRAN;
+            IF NOT EXISTS(SELECT 1 FROM NetworkPlans WITH(UPDLOCK,HOLDLOCK) WHERE Id=@p0 AND Cidr=@p3)
+              OR EXISTS(SELECT 1 FROM DevicePlan m WITH(UPDLOCK,HOLDLOCK) JOIN Devices d ON d.Id=m.DeviceId WHERE m.PlanId=@p0 AND d.IP=@p1)
+              THROW 50000,'Plan changed or address allocated',1;
+            INSERT IPReservation(PlanId,IP,Purpose) VALUES(@p0,@p1,@p2); COMMIT;
+            ",zone,candidate,purpose.Trim(),Current!.Cidr));
+        notice=message==""?"Đã giữ chỗ "+candidate:"Chưa giữ được địa chỉ. Kiểm tra phân bổ, địa chỉ đã giữ và vùng mạng.";
+    }
+    void Release(string value){
+        RequireEdit();Act(()=>Db.Run("DELETE IPReservation WHERE PlanId=@p0 AND IP=@p1",zone,value));
+        notice=message==""?"Đã bỏ giữ chỗ "+value:message;
+    }
+}

@@ -1,0 +1,23 @@
+@page "/van-hanh"
+@inherits NetworkPage
+<section><h1>Vận hành LAN</h1><OpsNav/><h2>Mạng cần phát hiện thiết bị</h2>
+<label>Card mạng và dải IP <select @bind="selectedNetwork"><option value="">Tự chọn hotspot iPhone 172.20.10.0/28</option>
+@foreach(var n in networks){<option value="@n.Key">@n.Adapter · @n.Cidr · IP @n.Address · Gateway @n.Gateway</option>}
+@if(selectedNetwork!="" && networks.All(n=>n.Key!=selectedNetwork)){<option value="@selectedNetwork">Mạng đã lưu hiện ngoại tuyến</option>}</select></label>
+<button @onclick="SaveNetwork">Lưu mạng</button><p>Phát hiện trên card đang chọn. Các thiết bị đã bật Ping vẫn được theo dõi theo danh mục.</p>
+<h2>Lưu lịch sử Ping</h2><label>Giữ mẫu chi tiết <select @bind="days"><option value="0">Giữ toàn bộ</option><option value="7">7 ngày</option><option value="30">30 ngày</option><option value="90">90 ngày</option></select></label>
+<button @onclick="SaveRetention">Lưu thời hạn</button><p>Sau thời hạn đã chọn, hệ thống gộp mẫu cũ theo giờ. Mỗi thiết bị giữ ít nhất 40 mẫu gần nhất. Mẫu đã gộp chỉ còn số liệu tổng hợp.</p>
+<output role="status">@message</output></section>
+@code{
+    List<LanSegment> networks=[];
+    string selectedNetwork="";
+    int days;
+    protected override void Reload(){
+        networks=LanSegment.Available().ToList();
+        (selectedNetwork,days)=Db.Read("SELECT ISNULL(NetworkKey,''),KeepDays FROM LanOptions WHERE Id=1",r=>(r.GetString(0),r.GetInt32(1))).Single();
+    }
+    void SaveNetwork(){Act(()=>{RequireEdit();if(selectedNetwork!="" && !LanSegment.Available().Any(n=>n.Key==selectedNetwork))throw new InvalidOperationException();
+        Db.Run("UPDATE LanOptions SET NetworkKey=NULLIF(@p0,'') WHERE Id=1",selectedNetwork);});if(message=="")message="Đã lưu mạng giám sát.";}
+    void SaveRetention(){Act(()=>{RequireEdit();if(days is not (0 or 7 or 30 or 90))throw new InvalidOperationException();
+        Db.Run("UPDATE LanOptions SET KeepDays=@p0 WHERE Id=1",days);});if(message=="")message="Đã lưu thời hạn.";}
+}

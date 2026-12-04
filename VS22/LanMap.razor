@@ -1,0 +1,32 @@
+<div class="lan-map" aria-label="Thiết bị đang chọn và các kết nối trực tiếp">
+@if(Center is not null){
+    <div class="lan-center"><strong>@Center.Name</strong><small>@Center.IP · @Center.Room</small><span class="status @(Center.Status=="Không phản hồi"?"down":Center.Status.EndsWith(" ms")?"up":"idle")">@(Center.Status.EndsWith(" ms")?$"Phản hồi · {Center.Status}":Center.Status)</span></div>
+    @if(Neighbors.Any()){
+        <div class="lan-neighbors">
+        @foreach(var item in Neighbors){
+            var d=item.Device;
+            var disconnected=Excluded==Center.Id || Excluded==d.Id;
+            <article class="lan-linkrow">
+                <span class="lan-connector @(disconnected?"broken":"")" aria-hidden="true"></span>
+                <div><strong>@d.Name</strong><small>@d.IP · @d.Room</small></div>
+                <span class="link-cost">Chi phí @item.Cost</span>
+                <span class="status @(d.Status=="Không phản hồi"?"down":d.Status.EndsWith(" ms")?"up":"idle")">@(d.Status.EndsWith(" ms")?$"Phản hồi · {d.Status}":d.Status)</span>
+                @if(disconnected){<small class="broken-label">Đường nối bị ngắt trong mô phỏng</small>}
+            </article>
+        }
+        </div>
+    }else{<p>Chưa khai báo liên kết trực tiếp với thiết bị này.</p>}
+}else{<p>Chưa có thiết bị.</p>}
+</div>
+@code{
+    [Parameter] public List<Device> Devices {get;set;}=[];
+    [Parameter] public List<Edge> Edges {get;set;}=[];
+    [Parameter] public int FocusId {get;set;}
+    [Parameter] public int Excluded {get;set;}
+    [Parameter] public HashSet<int> Lost {get;set;}=[];
+    Device? Center=>Devices.FirstOrDefault(d=>d.Id==FocusId);
+    IEnumerable<(Device Device,int Cost)> Neighbors=>
+        from e in Edges where e.A==FocusId || e.B==FocusId
+        join d in Devices on (e.A==FocusId?e.B:e.A) equals d.Id
+        orderby d.Name select (d,e.Cost);
+}

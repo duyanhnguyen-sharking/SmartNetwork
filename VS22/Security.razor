@@ -1,0 +1,120 @@
+@page "/an-ninh"
+@inherits NetworkPage
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles="Admin")]
+@using System.Net.NetworkInformation
+
+<section class="security-desk">
+    <header class="sec-head">
+        <div><h1>An ninh mạng</h1><span>@reviews.Count thiết bị được phát hiện</span></div>
+        <label>Trạng thái <select @bind="filter" @bind:after="Clear">
+            <option value="-1">Tất cả</option><option value="0">Chờ duyệt</option>
+            <option value="1">Đang kiểm tra</option><option value="2">Đã duyệt</option>
+        </select></label>
+    </header>
+    <output aria-live="polite">@(refreshMessage ?? message)</output>
+    @if (!Visible.Any()) { <p>Chưa có thiết bị phù hợp.</p> }
+    @foreach (var d in Visible)
+    {
+        <article class="sec-device" @key="d.Mac">
+            <div class="sec-line">
+                <div><strong>@d.Name</strong><small>@d.IP · Vị trí: @d.Room</small></div>
+                <span class="sec-state state-@d.Status">@State(d.Status)</span>
+                <button class="sec-link" aria-expanded="@(subject == d.Mac ? "true" : "false")" @onclick="()=>ToggleHistory(d)">@(subject == d.Mac ? "Ẩn lịch sử" : "Lịch sử")</button>
+            </div>
+            <details><summary>Chi tiết và xử lý</summary>
+                <p>MAC <code>@d.Mac</code><br/>Lần đầu: @VietnamTime(d.First) · Gần nhất: @VietnamTime(d.Last)</p>
+                @if(d.Status!=2)
+                {
+                    <label>Ghi chú <input maxlength="250" value="@notes.GetValueOrDefault(d.Mac)" @oninput="e=>notes[d.Mac]=e.Value?.ToString()??string.Empty"/></label>
+                    @if(d.Status==0){<button @onclick="()=>Change(d,1)">Nhận kiểm tra</button>}
+                    <button @onclick="()=>Change(d,2)">Phê duyệt và đóng cảnh báo</button>
+                }
+                else { <button @onclick="()=>Change(d,1)">Yêu cầu kiểm tra lại</button> }
+            </details>
+            @if(subject==d.Mac)
+            {
+                <div class="sec-history"><strong>Lịch sử @d.Name</strong><small>Lịch sử IP và Ping theo MAC · IP gần nhất @selectedIP</small><details><summary>Các lần ghi nhận và đổi IP</summary>@foreach(var item in ipHistory){<div>@VietnamTime(item.At) · @item.Detail</div>}</details>@EventList</div>
+            }
+        </article>
+    }
+    <details class="sec-fold"><summary>Cấu hình mạng của laptop <small>@(baseline==null?"Chưa duyệt":current!=baseline?"Có thay đổi":"Khớp cấu hình chuẩn")</small></summary>
+        <pre class="security-log">@current</pre>
+        @if(baseline!=null && current!=baseline){<details><summary>Xem cấu hình chuẩn</summary><pre class="security-log">@baseline</pre></details>}
+        <button @onclick="ApproveConfig">Duyệt cấu hình đang hiển thị</button>
+    </details>
+    <details class="sec-fold"><summary>Kết nối TCP ngoài mạng nội bộ <small>@peers.Count đầu xa trên laptop</small></summary>
+        @if(peers.Count==0){<p>Chưa ghi nhận đầu xa ngoài các dải IP nội bộ tại lần kiểm tra này.</p>}
+        @foreach(var peer in peers){<code class="sec-peer">@peer</code>}
+    </details>
+    <details class="sec-fold"><summary>Nhật ký an ninh</summary>
+        @if(subject!=""){<button @onclick="Clear">Xem tất cả sự kiện</button>}else{@EventList}
+    </details>
+</section>
+<ReviewPeers/>
+@code {
+    void ToggleHistory(DeviceReview device)
+    {
+        if (subject == device.Mac) Clear();
+        else Select(device);
+    }
+
+    RenderFragment EventList => @<div class="sec-events">
+        @if(events.Count==0){<p>Chưa có sự kiện.</p>}
+        @foreach(var entry in events)
+        {
+            <div><small>@VietnamTime(entry.At) · @entry.Subject · @entry.Actor</small><span class="security-log">@entry.Detail</span></div>
+        }
+    </div>;
+
+    record DeviceReview(string Mac,string IP,string Name,string Room,int Status,DateTime First,DateTime Last);
+    record Entry(DateTime At,string Subject,string Actor,string Detail);
+    List<DeviceReview> reviews=[];
+    List<Entry> events=[];
+    List<(DateTime At,string Detail)> ipHistory=[];
+    List<string> peers=[];
+    Dictionary<string,string> notes=new();
+    string current="",subject="",selectedIP="";
+    string? baseline;
+    int filter=-1;
+    IEnumerable<DeviceReview> Visible=>reviews.Where(d=>filter<0 || d.Status==filter);
+    static string State(int state)=>state switch {0=>"Chờ duyệt",1=>"Đang kiểm tra",_=>"Đã duyệt"};
+    protected override bool AutoRefresh=>true;
+    protected override void Reload(){
+        reviews=Db.Read(@"SELECT l.Mac,l.IP,COALESCE(d.Name,l.IP),COALESCE(d.Room,N'Chưa xác định'),l.Status,l.FirstSeen,l.LastSeen
+            FROM LanIdentity l LEFT JOIN Devices d ON d.IP=l.IP ORDER BY l.Status,l.LastSeen DESC",
+            r=>new DeviceReview(r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetByte(4),r.GetDateTime(5),r.GetDateTime(6)));
+        current=HostSecurity.Configuration();
+        baseline=Db.Read("SELECT Approved FROM HostBaseline WHERE Id=1",r=>r.GetString(0)).SingleOrDefault();
+        peers=IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpConnections()
+            .Where(c=>c.State==TcpState.Established && HostSecurity.PublicEndpoint(c.RemoteEndPoint.Address))
+            .Select(c=>c.RemoteEndPoint.ToString()).Distinct().Order().ToList();
+        ReadEvents();
+    }
+    void Select(DeviceReview d){subject=d.Mac;selectedIP=d.IP;ReadEvents();}
+    void Clear(){subject=selectedIP="";ReadEvents();}
+    void ReadEvents(){
+        events=Db.Read(@"SELECT TOP(100) At,Subject,Actor,Detail FROM SecurityEvents
+            WHERE @p0=N'' OR Subject=@p0 ORDER BY Id DESC",
+            r=>new Entry(r.GetDateTime(0),r.GetString(1),r.GetString(2),r.GetString(3)),subject);
+        if(selectedIP=="")return;
+        ipHistory=Db.Read("SELECT TOP(100) At,Detail FROM SecurityEvents WHERE Subject=@p0 AND (Detail LIKE N'Đổi IP %' OR Detail LIKE N'Phát hiện tại %') ORDER BY Id DESC",r=>(r.GetDateTime(0),r.GetString(1)),subject);
+        var changes=Db.Read(@"WITH samples AS (
+            SELECT c.Id,c.At,c.ObservedIP,IIF(c.RTT IS NULL,0,1) ok FROM Checks c WHERE c.ObservedMac=@p0
+            ), states AS (SELECT *,LAG(ok) OVER(ORDER BY Id) prev FROM samples)
+            SELECT TOP(50) At,ok,ObservedIP FROM states WHERE prev IS NULL OR prev<>ok ORDER BY Id DESC",
+            r=>new Entry(r.GetDateTime(0),r.GetString(2),"Ping",r.GetInt32(1)==1?"Có phản hồi":"Không phản hồi Ping"),subject);
+        events=events.Concat(changes).OrderByDescending(e=>e.At).Take(100).ToList();
+    }
+    void Change(DeviceReview d,int next){
+        Act(()=>{RequireEdit();Db.Run(@"SET XACT_ABORT ON; BEGIN TRAN;
+            UPDATE LanIdentity SET Status=@p1 WHERE Mac=@p0 AND Status=@p2;
+            IF @@ROWCOUNT=1 INSERT SecurityEvents(Subject,Detail,Actor) VALUES(@p0,@p3,@p4); COMMIT;",
+            d.Mac,next,d.Status,State(next)+" · "+d.IP+" "+notes.GetValueOrDefault(d.Mac),username);notes.Remove(d.Mac);});
+    }
+    void ApproveConfig(){
+        Act(()=>{RequireEdit();Db.Run(@"SET XACT_ABORT ON; BEGIN TRAN;
+            UPDATE HostBaseline WITH(UPDLOCK,SERIALIZABLE) SET Approved=@p0,LastObserved=@p0 WHERE Id=1;
+            IF @@ROWCOUNT=0 INSERT HostBaseline VALUES(1,@p0,@p0);
+            INSERT SecurityEvents(Subject,Detail,Actor) VALUES(N'Máy chủ',CONCAT(N'Duyệt cấu hình: ',@p0),@p1); COMMIT;",current,username);});
+    }
+}

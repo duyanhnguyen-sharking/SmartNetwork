@@ -1,0 +1,15 @@
+.vs/
+[Bb]in/
+[Oo]bj/
+.cli/
+*.user
+*.suo
+.env
+.env.*
+appsettings.Local.json
+*.bak
+*.mdf
+*.ldf
+*.ndf
+*.bacpac
+*.dacpac

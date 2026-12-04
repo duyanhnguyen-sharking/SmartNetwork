@@ -1,0 +1,10 @@
+@page "/nhat-ky"
+@inherits NetworkPage
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles="Admin")]
+<output aria-live="polite">@(refreshMessage ?? message)</output>
+<section><h3>Nhật ký truy cập</h3><table><thead><tr><th>Giờ Việt Nam (UTC+7)</th><th>Tài khoản</th><th>Thao tác</th><th>Mã trình duyệt</th><th>IP kết nối</th></tr></thead><tbody>@foreach(var entry in audit){<tr><td>@VietnamTime(entry.At)</td><td>@entry.User</td><td>@entry.Action</td><td>@if(entry.BrowserId is Guid browser){<details><summary><code>@browser.ToString("N")[..8]</code></summary><code>@browser.ToString("N")</code><p>@entry.UserAgent</p></details>}else{<span>—</span>}</td><td class="audit-ip"><code>@(entry.IP ?? "—")</code>@if(IsLoopback(entry.IP)){<small>Máy chủ (localhost)</small>}</td></tr>}</tbody></table></section>
+
+@code {
+    protected override bool AutoRefresh => true;
+    protected override void Reload() => LoadAccessHistory();
+}

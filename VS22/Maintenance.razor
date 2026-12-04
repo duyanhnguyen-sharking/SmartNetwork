@@ -1,0 +1,65 @@
+@page "/bao-tri"
+@inherits NetworkPage
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles="Admin")]
+
+<section><h1>Bảo mật &amp; bảo trì</h1><a href="/lich-bao-tri">Quản lý thời gian bảo trì dự kiến →</a><p>Lập phiếu cho từng thiết bị. Sau khi thực hiện công việc trên máy, nhập kết quả vào sổ bảo trì.</p>
+<div class="job-form"><label>Thiết bị<select @bind="target"><option value="0">Chọn thiết bị</option>@foreach(var d in devices){<option value="@d.Id">@d.Name</option>}</select></label>
+<label>Hạng mục<select @bind="category">@foreach(var item in categories){<option>@item</option>}</select></label>
+<label>Công việc<input @bind="taskName" maxlength="200" placeholder="Nhập công việc cần thực hiện"/></label>
+<button @onclick="CreateJob">Lập phiếu</button></div><output aria-live="polite">@message</output></section>
+<section><div class="panel-title"><h2>Sổ bảo trì</h2><label>Trạng thái <select @bind="filter"><option>Tất cả</option><option>Chờ xử lý</option><option>Đã kết thúc</option></select></label></div>
+@if(!VisibleJobs.Any()){<p>Chưa có phiếu phù hợp.</p>}
+@foreach(var job in VisibleJobs){<article class="job-row" @key="job.Id"><small>@job.Category · @job.Device · @VietnamTime(job.At) · @job.Owner</small><strong>@job.Title</strong>
+@if(job.End is DateTime end){<p>Đã kết thúc · @VietnamTime(end) · @job.Result</p>}
+else{<p>Chờ xử lý</p><label>Kết quả <input maxlength="300" value="@notes.GetValueOrDefault(job.Id)" @oninput="e=>notes[job.Id]=e.Value?.ToString()??string.Empty"/></label><button @onclick="()=>Finish(job.Id)">Lưu kết quả</button>}</article>}</section>
+<section><h2>Sao lưu SQL Server</h2>
+<p>Tệp .bak được lưu trong thư mục Backup mặc định của SQL Server. Khôi phục thử tạo một cơ sở dữ liệu mới để kiểm tra trong SSMS.</p>
+<button disabled="@backupBusy" @onclick="()=>RunBackup(null)">Tạo bản sao lưu</button>
+<output role="status">@backupStatus</output>
+@foreach(var item in backups){
+    <article class="job-row"><strong>@VietnamTime(item.At)</strong> · @item.Actor
+    <small>SmartNetwork_@(item.Id.ToString("N")).bak</small>
+    <button disabled="@backupBusy" @onclick="()=>RunBackup(item.Id)">Khôi phục sang bản thử</button></article>
+}
+</section>
+@code {
+    List<(Guid Id,DateTime At,string Actor)> backups=[];
+    bool backupBusy;
+    string backupStatus="";
+    async Task RunBackup(Guid? id){
+        RequireEdit();
+        if(backupBusy)return;
+        backupBusy=true;
+        backupStatus=id.HasValue?"Đang khôi phục bản thử…":"Đang sao lưu…";
+        try{
+            backupStatus=await Db.ManageBackup(id,username);
+            ReadBackups();
+        }catch(Microsoft.Data.SqlClient.SqlException ex){
+            backupStatus=$"SQL Server báo lỗi {ex.Number}. Kiểm tra quyền sao lưu hoặc tạo database, dung lượng và tệp .bak trên máy chủ.";
+        }catch(InvalidOperationException ex){backupStatus=ex.Message;}
+        finally{backupBusy=false;}
+    }
+    void ReadBackups()=>backups=Db.Read("SELECT TOP(10) Id,At,Actor FROM dbo.BackupLog ORDER BY At DESC",r=>(r.GetGuid(0),r.GetDateTime(1),r.GetString(2)));
+    static readonly string[] categories = ["Tường lửa","Antivirus","Cài đặt phần mềm","Sao lưu máy chủ"];
+    int target;
+    string category=categories[0], taskName="";
+    Dictionary<int,string> notes=new();
+    record Job(int Id,string Device,string Category,string Title,string Owner,DateTime At,DateTime? End,string? Result);
+    string filter="Tất cả";
+    IEnumerable<Job> VisibleJobs=>jobs.Where(j=>filter=="Tất cả" || (j.End.HasValue ? "Đã kết thúc" : "Chờ xử lý")==filter);
+    List<Job> jobs=[];
+    protected override void Reload(){
+        base.Reload();
+        ReadBackups();
+        jobs=Db.Read("SELECT j.Id,d.Name,Category,TaskName,CreatedBy,CreatedAt,FinishedAt,Result FROM MaintenanceJobs j JOIN Devices d ON d.Id=j.DeviceId ORDER BY CASE WHEN FinishedAt IS NULL THEN 0 ELSE 1 END,j.Id DESC",
+            r=>new Job(r.GetInt32(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetString(4),r.GetDateTime(5),r.IsDBNull(6)?null:r.GetDateTime(6),r.IsDBNull(7)?null:r.GetString(7)));
+    }
+    void CreateJob(){
+        if(target==0 || string.IsNullOrWhiteSpace(taskName)){message="Chọn thiết bị và nhập công việc.";return;}
+        Act(()=>{RequireEdit();Db.Run("INSERT MaintenanceJobs(DeviceId,Category,TaskName,CreatedBy) VALUES(@p0,@p1,@p2,@p3)",target,category,taskName.Trim(),username);taskName="";});
+    }
+    void Finish(int key){
+        if(!notes.TryGetValue(key,out var result)||string.IsNullOrWhiteSpace(result)){message="Nhập kết quả thực hiện trước khi kết thúc phiếu.";return;}
+        Act(()=>{RequireEdit();Db.Run("UPDATE MaintenanceJobs SET FinishedAt=SYSUTCDATETIME(),Result=@p1 WHERE Id=@p0 AND FinishedAt IS NULL",key,result.Trim());notes.Remove(key);});
+    }
+}

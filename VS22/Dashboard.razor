@@ -1,0 +1,82 @@
+@page "/"
+@inherits NetworkPage
+
+<div class="dashboard">
+    <output aria-live="polite">@(refreshMessage ?? message)</output>
+    <header class="dashboard-banner">
+        <div class="dashboard-intro">
+            <div class="dashboard-academy"><img src="/academy.png" alt="" width="39" height="39"/> Học viện An ninh nhân dân</div>
+            <h1>Giám sát mạng nội bộ</h1>
+            <div class="dashboard-actions">
+                <a class="dashboard-primary" href="/thiet-bi"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg#device"/></svg> Quản lý thiết bị</a>
+                <a class="dashboard-secondary" href="/vi-tri"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg#location"/></svg> Theo dõi theo vị trí</a>
+            </div>
+        </div>
+        <img class="dashboard-campus" src="/campus.svg" alt="" />
+    </header>
+
+    <div class="dashboard-stats">
+        <a href="/thiet-bi"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg#device"/></svg><strong>@devices.Count</strong><span>Thiết bị đã khai báo</span></a>
+        <a href="/chat-luong"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg#pulse"/></svg><strong>@monitored.Count</strong><span>Đang Ping định kỳ</span></a>
+        <a href="/ket-noi"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg#network"/></svg><strong>@edges.Count</strong><span>Liên kết đã khai báo</span></a>
+        <a class="dashboard-stat-alert" href="#can-kiem-tra"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg#alert"/></svg><strong>@Unresponsive.Count()</strong><span>Không phản hồi Ping</span></a>
+    </div>
+
+    <section class="dashboard-alerts" id="can-kiem-tra">
+        <div class="panel-title"><h2>Thiết bị cần kiểm tra</h2><a href="/chat-luong">Lịch sử cảnh báo ↗</a></div>
+        @if(Unresponsive.Any()){
+            @foreach(var d in Unresponsive.Take(6)){
+                <div class="dashboard-alert-row">
+                    <a href="@($"/thiet-bi/{d.Id}")"><strong>@d.Name</strong><small>@d.IP · @d.Room</small></a>
+                    <span class="status down">Không phản hồi Ping</span>
+                </div>
+            }
+            @if(Unresponsive.Skip(6).Any()){
+                <p><a href="/vi-tri">Xem toàn bộ theo vị trí ↗</a></p>
+            }
+        }else if(devices.All(d=>d.Status=="Chưa kiểm tra")){
+            <p>Chưa có kết quả Ping. <a href="/thiet-bi">Mở danh mục thiết bị để kiểm tra.</a></p>
+        }else{
+            <p>Không có thiết bị nào đang ở trạng thái Không phản hồi Ping.</p>
+        }
+    </section>
+
+    <div class="dashboard-links">
+        <a href="/su-co"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg#su-co"/></svg> Xử lý sự cố <span aria-hidden="true">↗</span></a>
+        <a href="/an-ninh"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg#shield"/></svg> An ninh mạng <small>@pendingReview cần xử lý</small></a>
+        <a href="/lich-su"><svg class="ui-icon" aria-hidden="true"><use href="/icons.svg#history"/></svg> Lịch sử Ping <span aria-hidden="true">↗</span></a>
+    </div>
+
+    <NetworkOverview Devices="devices" Edges="edges" />
+    <section>
+        <details>
+            <summary>Máy truy cập web gần đây (@clients.Count)</summary>
+            <p>20 địa chỉ IP mở trang gần nhất · Cập nhật mỗi 3 giây · Giờ Việt Nam</p>
+            @if(clients.Count==0){
+                <p>Chưa ghi nhận lượt mở web từ máy khác.</p>
+            }else{
+                <div class="dashboard-table"><table><thead><tr><th>IP kết nối</th><th>Tên theo danh mục</th><th>Lần đầu</th><th>Gần nhất</th></tr></thead><tbody>
+                @foreach(var client in clients){
+                    <tr><td><code>@client.IP</code></td><td>@client.Name</td><td>@VietnamTime(client.FirstSeen)</td><td>@VietnamTime(client.LastSeen)</td></tr>
+                }
+                </tbody></table></div>
+            }
+        </details>
+    </section>
+</div>
+
+@code {
+    record WebClient(string IP,string Name,DateTime FirstSeen,DateTime LastSeen);
+    int pendingReview;
+    List<WebClient> clients=[];
+    protected override void Reload(){
+        base.Reload();
+        pendingReview=Db.Read("SELECT COUNT(*) FROM LanIdentity WHERE Status<>2",r=>r.GetInt32(0)).Single();
+        clients=Db.Read(@"SELECT TOP(20) c.IP,COALESCE(d.Name,N'Chưa khai báo'),c.FirstSeen,c.LastSeen
+            FROM WebClients c LEFT JOIN Devices d ON d.IP=c.IP ORDER BY c.LastSeen DESC,c.IP",
+            r=>new WebClient(r.GetString(0),r.GetString(1),r.GetDateTime(2),r.GetDateTime(3)));
+    }
+    private IEnumerable<Device> Unresponsive => devices.Where(d => d.Status == "Không phản hồi").OrderBy(d => d.Room).ThenBy(d => d.Name);
+    protected override bool AutoRefresh => true;
+    
+}

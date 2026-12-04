@@ -1,0 +1,17 @@
+@page "/bao-cao"
+@inherits NetworkPage
+@inject Microsoft.JSInterop.IJSRuntime JS
+<section><h1>Báo cáo toàn hệ thống</h1><p>Thời điểm lập @VietnamTime(at) · Khoảng thống kê Ping: 24 giờ gần nhất</p>
+<div class="metrics"><article><small>Thiết bị</small><strong>@devices.Count</strong></article><article><small>Mất phản hồi hiện tại</small><strong>@devices.Count(d=>d.Status=="Không phản hồi")</strong></article><article><small>Thiết bị chờ duyệt</small><strong>@pendingCount</strong></article><article><small>Phiếu đang mở</small><strong>@openCount</strong></article></div>
+<table><thead><tr><th>Phòng</th><th>Thiết bị</th><th>Mẫu Ping</th><th>Tỷ lệ phản hồi</th></tr></thead><tbody>@foreach(var r in rows){<tr><td>@r.Room</td><td>@r.Devices</td><td>@r.Total</td><td>@(r.Total==0?"Chưa đo":$"{100d*r.Ok/r.Total:0.#}%")</td></tr>}</tbody></table>
+<p><a href="/chat-luong">Xem từng thiết bị và các đợt cảnh báo</a></p><button @onclick="Reload">Cập nhật</button><button @onclick="Print">In / lưu PDF</button><output>@message</output></section>
+@code{
+    DateTime at;int pendingCount,openCount;
+    record Summary(string Room,int Devices,long Total,long Ok);
+    List<Summary> rows=[];
+    Task Print()=>JS.InvokeAsync<object?>("print",Array.Empty<object>()).AsTask();
+    protected override void Reload(){base.Reload();at=DateTime.UtcNow;
+        (pendingCount,openCount)=Db.Read("SELECT (SELECT COUNT(*) FROM LanIdentity WHERE Status<>2),(SELECT COUNT(*) FROM MaintenanceJobs WHERE FinishedAt IS NULL)",r=>(r.GetInt32(0),r.GetInt32(1))).Single();
+        rows=Db.Read("WITH recent AS(SELECT DeviceId,COUNT_BIG(*) Total,COUNT_BIG(RTT) Ok FROM Checks WHERE At>=DATEADD(day,-1,SYSUTCDATETIME()) GROUP BY DeviceId) SELECT d.Room,COUNT(*),SUM(ISNULL(r.Total,0)),SUM(ISNULL(r.Ok,0)) FROM Devices d LEFT JOIN recent r ON d.Id=r.DeviceId GROUP BY d.Room ORDER BY d.Room",r=>new Summary(r.GetString(0),r.GetInt32(1),r.GetInt64(2),r.GetInt64(3)));
+    }
+}

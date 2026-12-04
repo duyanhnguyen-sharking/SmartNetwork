@@ -1,0 +1,61 @@
+<div class="overview-grid">
+    <section class="topology">
+        <div class="panel-title"><h2>Sơ đồ kết nối</h2>
+            <select aria-label="Thiết bị trung tâm của sơ đồ" @bind="selectedId">
+                @foreach (var device in Devices)
+                {
+                    <option value="@device.Id">@device.Name</option>
+                }
+            </select>
+        </div>
+        @if (Center is { } center)
+        {
+            <div class="map-surface">
+                <div class="map-root"><strong>@center.Name</strong><code>@center.IP</code></div>
+                <div class="neighbors">
+                    @foreach (var neighbor in Neighbors)
+                    {
+                        <div class="branch"><small>Chi phí @neighbor.Cost</small><button @onclick="()=>selectedId=neighbor.Device.Id">@neighbor.Device.Name</button></div>
+                    }
+                </div>
+                @if (!Neighbors.Any()){<p>Thiết bị này chưa có liên kết.</p>}
+            </div>
+        }
+        else {<p>Chưa có thiết bị để hiển thị.</p>}
+    </section>
+    <section class="health"><h2>Trạng thái thiết bị</h2>
+        <div class="health-total">@Devices.Count <small>thiết bị</small></div>
+        <div class="health-bar" aria-hidden="true">
+            @foreach (var row in StatusRows){if(row.Count>0){<i class="@row.Style" style="flex:@row.Count"></i>}}
+        </div>
+        @foreach (var row in StatusRows)
+        {
+            <div class="health-row"><span class="dot @row.Style"></span>@row.Label<strong>@row.Count</strong></div>
+        }
+    </section>
+</div>
+@code {
+    [Parameter] public IReadOnlyList<Device> Devices { get; set; } = [];
+    [Parameter] public IReadOnlyList<Edge> Edges { get; set; } = [];
+    private int selectedId;
+    private Device? Center => Devices.FirstOrDefault(d => d.Id == selectedId);
+    protected override void OnParametersSet()
+    {
+        if (Center is null) selectedId = Devices.FirstOrDefault()?.Id ?? 0;
+    }
+    private IEnumerable<(Device Device,int Cost)> Neighbors =>
+        from edge in Edges
+        where edge.A == selectedId || edge.B == selectedId
+        join device in Devices on (edge.A == selectedId ? edge.B : edge.A) equals device.Id
+        orderby device.Name
+        select (device,edge.Cost);
+    private (string Label,string Style,int Count)[] StatusRows =>
+    [
+        ("Có phản hồi","responding",Devices.Count(d=>d.Status.EndsWith(" ms"))),
+        ("Không phản hồi Ping","unreachable",Devices.Count(d=>d.Status=="Không phản hồi")),
+        ("Dữ liệu đã cũ","untested",Devices.Count(d=>d.Status=="Dữ liệu đã cũ")),
+        ("Đã dừng định kỳ","untested",Devices.Count(d=>d.Status=="Đã dừng định kỳ")),
+        ("Đang bảo trì","untested",Devices.Count(d=>d.Status=="Đang bảo trì")),
+        ("Chưa kiểm tra","untested",Devices.Count(d=>d.Status=="Chưa kiểm tra"))
+    ];
+}

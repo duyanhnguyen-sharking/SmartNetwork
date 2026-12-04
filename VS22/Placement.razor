@@ -1,0 +1,43 @@
+@page "/bo-tri"
+@inherits NetworkPage
+<section><h1>Bố trí thiết bị</h1><p>Gán thiết bị vào tòa, tầng và phòng. Sau khi lưu, mục Vị trí & cảnh báo và quản lý theo phòng sẽ dùng vị trí này.</p>
+<div class="job-form">
+<label>Thiết bị<select @bind="vDeviceId" disabled="@(editing!=0)"><option value="0">Chọn thiết bị</option>@foreach(var d in devices){<option value="@d.Id">@d.Name · @d.IP</option>}</select></label>
+<label>Tòa nhà<input maxlength="30" @bind="vBuilding"/></label>
+<label>Tầng<input maxlength="20" @bind="vFloorName"/></label>
+<label>Phòng<input maxlength="30" @bind="vRoomName"/></label>
+<label>Vị trí trong phòng<input maxlength="80" @bind="vSpot"/></label>
+<button @onclick="SaveRow">@(editing==0?"Thêm mới":"Lưu thay đổi")</button>
+@if(editing!=0){<button @onclick="ResetForm">Hủy sửa</button>}</div>
+<output role="status">@message</output>
+@if(rows.Count==0){<p>Chưa có bản ghi.</p>}else{
+<label>Tòa nhà <select @bind="buildingFilter" @bind:after="()=>floorFilter=string.Empty"><option value="">Tất cả</option>@foreach(var building in rows.Select(r=>r.Building).Distinct().Order()){<option>@building</option>}</select></label>
+<label>Tầng <select @bind="floorFilter"><option value="">Tất cả</option>@foreach(var floor in rows.Where(r=>buildingFilter==""||r.Building==buildingFilter).Select(r=>r.FloorName).Distinct().Order()){<option>@floor</option>}</select></label>
+<table><thead><tr><th>Thiết bị</th><th>Tòa nhà</th><th>Tầng</th><th>Phòng</th><th>Vị trí trong phòng</th><th>Thao tác</th></tr></thead><tbody>
+@foreach(var r in rows.Where(r=>(buildingFilter==""||r.Building==buildingFilter)&&(floorFilter==""||r.FloorName==floorFilter))){<tr><td>@Label(r.DeviceId)</td><td>@r.Building</td><td>@r.FloorName</td><td>@r.RoomName</td><td>@r.Spot</td><td><button @onclick="()=>EditRow(r)">Sửa</button></td></tr>}
+</tbody></table>}</section>
+@code {
+    record Row(int Key,int DeviceId, string Building, string FloorName, string RoomName, string Spot);
+    List<Row> rows=[];
+    int editing;
+    string buildingFilter="",floorFilter="";
+    int vDeviceId=0;
+    string vBuilding="";
+    string vFloorName="";
+    string vRoomName="";
+    string vSpot="";
+    protected override void Reload(){
+        base.Reload();
+        rows=Db.Read("SELECT DeviceId,DeviceId,Building,FloorName,RoomName,Spot FROM DeviceLocation ORDER BY Building,FloorName,RoomName",r=>new Row(r.GetInt32(0),r.GetInt32(1),r.GetString(2),r.GetString(3),r.GetString(4),r.GetString(5)));
+    }
+    void EditRow(Row r){editing=r.Key;vDeviceId=r.DeviceId; vBuilding=r.Building; vFloorName=r.FloorName; vRoomName=r.RoomName; vSpot=r.Spot;}
+    void ResetForm(){editing=0;vDeviceId=0; vBuilding=""; vFloorName=""; vRoomName=""; vSpot="";}
+    void SaveRow(){
+        if(vDeviceId<=0 || string.IsNullOrWhiteSpace(vBuilding) || string.IsNullOrWhiteSpace(vFloorName) || string.IsNullOrWhiteSpace(vRoomName) || string.IsNullOrWhiteSpace(vSpot)){message="Nhập đủ các trường và chọn giá trị hợp lệ.";return;}
+        
+        Act(()=>{RequireEdit();Db.Run("SET XACT_ABORT ON; BEGIN TRAN; IF @p5=0 INSERT DeviceLocation(DeviceId,Building,FloorName,RoomName,Spot) VALUES(@p0,@p1,@p2,@p3,@p4); ELSE UPDATE DeviceLocation SET Building=@p1,FloorName=@p2,RoomName=@p3,Spot=@p4 WHERE DeviceId=@p5; UPDATE Devices SET Room=CONCAT(@p1,N' / ',@p2,N' / ',@p3) WHERE Id=@p0; COMMIT;",vDeviceId,vBuilding.Trim(),vFloorName.Trim(),vRoomName.Trim(),vSpot.Trim(),editing);ResetForm();});
+        if(message=="")message="Đã lưu.";
+    }
+    
+    
+}

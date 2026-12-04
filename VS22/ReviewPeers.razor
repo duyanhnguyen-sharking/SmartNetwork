@@ -1,0 +1,25 @@
+@inherits NetworkPage
+<section><h2>Đối chiếu kết nối ngoài LAN của máy chủ</h2>
+<p>Đầu xa chưa được ghi nhận mục đích cần được rà soát. Bảng chỉ dùng địa chỉ TCP và các phiên đang mở để nhận biết dấu hiệu; kết luận rò rỉ cần thêm bằng chứng.</p>
+@foreach(var ip in peers){<p><code>@ip</code> · @(known.TryGetValue(ip,out var note)?note:"Cần rà soát")</p>}
+@if(peers.Count==0){<p>Chưa quan sát thấy đầu xa công cộng.</p>}
+<label>IP đầu xa <input @bind="peer"/></label><label>Mục đích đã xác minh <input maxlength="150" @bind="purpose"/></label><button @onclick="Record">Ghi nhận</button>
+@foreach(var p in known){<div>@p.Key · @p.Value <button @onclick="()=>Forget(p.Key)">Yêu cầu rà soát lại</button></div>}
+<output>@message</output></section>
+@code{
+    List<string> peers=[];
+    Dictionary<string,string> known=[];
+    string peer="",purpose="";
+    protected override bool AutoRefresh=>true;
+    protected override void Reload(){
+        peers=System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpConnections()
+          .Where(c=>c.State==System.Net.NetworkInformation.TcpState.Established && HostSecurity.PublicEndpoint(c.RemoteEndPoint.Address))
+          .Select(c=>c.RemoteEndPoint.Address.ToString()).Distinct().Order().ToList();
+        known=Db.Read("SELECT IP,Purpose FROM ReviewedPeer ORDER BY IP",r=>(r.GetString(0),r.GetString(1))).ToDictionary(p=>p.Item1,p=>p.Item2);
+    }
+    void Record(){
+        if(!System.Net.IPAddress.TryParse(peer,out var ip)||!HostSecurity.PublicEndpoint(ip)||string.IsNullOrWhiteSpace(purpose)){message="Nhập IP công cộng và mục đích đã kiểm tra.";return;}
+        Act(()=>{RequireEdit();Db.Run("SET XACT_ABORT ON;BEGIN TRAN; UPDATE ReviewedPeer WITH(UPDLOCK,SERIALIZABLE) SET Purpose=@p1,ReviewedBy=@p2,At=SYSUTCDATETIME() WHERE IP=@p0; IF @@ROWCOUNT=0 INSERT ReviewedPeer(IP,Purpose,ReviewedBy) VALUES(@p0,@p1,@p2);INSERT SecurityEvents(Subject,Detail,Actor) VALUES(@p0,@p1,@p2);COMMIT;",ip.ToString(),purpose.Trim(),username);});
+    }
+    void Forget(string ip)=>Act(()=>{RequireEdit();Db.Run("SET XACT_ABORT ON;BEGIN TRAN; DELETE ReviewedPeer WHERE IP=@p0; INSERT SecurityEvents(Subject,Detail,Actor) VALUES(@p0,N'Yêu cầu rà soát lại đầu xa',@p1);COMMIT;",ip,username);});
+}

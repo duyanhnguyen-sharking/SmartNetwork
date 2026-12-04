@@ -1,0 +1,40 @@
+@page "/thiet-bi/{DeviceId:int}"
+@inherits NetworkPage
+<section><a href="/thiet-bi">← Danh mục thiết bị</a>
+<h1>@(device?.Name ?? "Hồ sơ thiết bị")</h1>
+<output>@(refreshMessage ?? message)</output>
+@if(device is null){<p>Không tìm thấy thiết bị.</p>}else{
+<p>@device.Room · @device.Kind @device.Maker @device.Model · Mã quản lý @(string.IsNullOrEmpty(device.AssetTag)?"chưa khai báo":device.AssetTag)</p>
+<h2>Địa chỉ và lần ghi nhận</h2><p>IP trong danh mục <strong>@device.IP</strong></p>
+@if(identities.Count==0){<p>Chưa có ghi nhận MAC từ bộ phát hiện LAN.</p>}
+@foreach(var x in identities){<div class="job-row"><strong>@x.Mac</strong> · IP gần nhất @x.IP<br/>Quan sát LAN lần đầu @VietnamTime(x.First) · gần nhất @VietnamTime(x.Last)</div>}
+@if(identities.Count>1){<p>Địa chỉ từng liên quan đến nhiều MAC. Lịch sử ghi riêng từng MAC.</p>}
+<details><summary>Lịch sử IP theo MAC (@changes.Count bản ghi gần nhất)</summary>
+@foreach(var x in changes){<p>@VietnamTime(x.At) · @x.Mac · @x.Detail</p>}
+@if(changes.Count==0){<p>Chưa có sự kiện phát hiện hoặc đổi IP.</p>}</details>
+<h2>Kiểm tra Ping</h2>
+@if(checks.Count==0){<p>Chưa đo Ping.</p>}else{var last=checks[0];<p>@VietnamTime(last.At) · @(last.Rtt.HasValue?$"Có phản hồi · {last.Rtt} ms":"Không phản hồi Ping")</p>}
+<p><a href="@($"/lich-su?device={DeviceId}")">Xem lịch sử Ping</a></p>
+<h2>Phiếu sự cố</h2>
+@foreach(var j in jobs){<p><a href="@($"/su-co?phieu={j.Id}")">Phiếu #@j.Id</a> · @VietnamTime(j.At) · @(j.Done?"Đã đóng":"Đang xử lý")</p>}
+@if(jobs.Count==0){<p>Chưa mở phiếu sự cố cho thiết bị này.</p>}
+}</section>
+@code{
+    [Parameter] public int DeviceId{get;set;}
+    Device? device;
+    List<(string Mac,string IP,DateTime First,DateTime Last)> identities=[];
+    List<(DateTime At,string Mac,string Detail)> changes=[];
+    List<(DateTime At,long? Rtt)> checks=[];
+    List<(int Id,DateTime At,bool Done)> jobs=[];
+    protected override bool AutoRefresh=>true;
+    protected override void OnParametersSet(){if(admin)Act(()=>{});}
+    protected override void Reload(){
+        base.Reload();device=devices.Find(d=>d.Id==DeviceId);
+        if(device==null)return;
+        const string macSet="SELECT Mac FROM LanIdentity WHERE IP=@p1 UNION SELECT DISTINCT ObservedMac FROM Checks WHERE DeviceId=@p0 AND ObservedMac IS NOT NULL";
+        identities=Db.Read("SELECT Mac,IP,FirstSeen,LastSeen FROM LanIdentity WHERE Mac IN ("+macSet+") ORDER BY LastSeen DESC",r=>(r.GetString(0),r.GetString(1),r.GetDateTime(2),r.GetDateTime(3)),DeviceId,device.IP);
+        changes=Db.Read("SELECT TOP(100) At,Subject,Detail FROM SecurityEvents WHERE Subject IN ("+macSet+") AND (Detail LIKE N'Đổi IP %' OR Detail LIKE N'Phát hiện tại %') ORDER BY Id DESC",r=>(r.GetDateTime(0),r.GetString(1),r.GetString(2)),DeviceId,device.IP);
+        checks=Db.Read("SELECT TOP(1) At,RTT FROM Checks WHERE DeviceId=@p0 ORDER BY Id DESC",r=>(r.GetDateTime(0),r.IsDBNull(1)?(long?)null:r.GetInt64(1)),DeviceId);
+        jobs=Db.Read("SELECT Id,CreatedAt,FinishedAt FROM MaintenanceJobs WHERE DeviceId=@p0 AND EpisodeStart IS NOT NULL ORDER BY Id DESC",r=>(r.GetInt32(0),r.GetDateTime(1),!r.IsDBNull(2)),DeviceId);
+    }
+}

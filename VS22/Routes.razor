@@ -1,0 +1,3 @@
+@using Microsoft.AspNetCore.Components.Routing
+@using Microsoft.AspNetCore.Components.Authorization
+<Router AppAssembly="typeof(App).Assembly"><Found Context="routeData"><AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Shell)"><NotAuthorized><p>Bạn chưa có quyền truy cập trang này.</p></NotAuthorized></AuthorizeRouteView></Found></Router>

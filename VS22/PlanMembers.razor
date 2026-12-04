@@ -1,0 +1,14 @@
+@inherits NetworkPage
+<section><h2>Gán thiết bị vào VLAN</h2><label>Thiết bị <select @bind="device"><option value="0">Chọn thiết bị</option>@foreach(var d in devices){<option value="@d.Id">@d.Name · @d.IP</option>}</select></label><label>Vùng mạng <select @bind="plan"><option value="0">Chọn VLAN</option>@foreach(var p in plans){<option value="@p.Id">@p.Name</option>}</select></label><button @onclick="Assign">Lưu phân bổ</button>
+@foreach(var m in members){<div class="job-row">@m.Name · @m.Zone <button @onclick="()=>Unassign(m.Id)">Bỏ phân bổ</button></div>}
+<output>@message</output></section>
+@code{
+    int device,plan;
+    List<(int Id,string Name)> plans=[];
+    List<(int Id,string Name,string Zone)> members=[];
+    protected override bool AutoRefresh=>true;
+    protected override void Reload(){base.Reload();plans=Db.Read("SELECT Id,CONCAT(Title,N' · VLAN ',Vlan,' · ',Cidr) FROM NetworkPlans ORDER BY Title",r=>(r.GetInt32(0),r.GetString(1)));
+        members=Db.Read("SELECT d.Id,d.Name,CONCAT(p.Title,N' · VLAN ',p.Vlan,' · ',p.Cidr) FROM DevicePlan m JOIN Devices d ON d.Id=m.DeviceId JOIN NetworkPlans p ON p.Id=m.PlanId",r=>(r.GetInt32(0),r.GetString(1),r.GetString(2)));}
+    void Assign(){if(device==0||plan==0){message="Chọn thiết bị và VLAN.";return;}Act(()=>{RequireEdit();Db.Run("SET XACT_ABORT ON; BEGIN TRAN; DELETE r FROM IPReservation r JOIN Devices d ON d.Id=@p0 AND d.IP=r.IP WHERE r.PlanId=@p1; MERGE DevicePlan WITH(HOLDLOCK) AS t USING(SELECT @p0 AS Id)x ON t.DeviceId=x.Id WHEN MATCHED THEN UPDATE SET PlanId=@p1 WHEN NOT MATCHED THEN INSERT VALUES(@p0,@p1); COMMIT;",device,plan);});}
+    void Unassign(int item)=>Act(()=>{RequireEdit();Db.Run("DELETE DevicePlan WHERE DeviceId=@p0",item);});
+}

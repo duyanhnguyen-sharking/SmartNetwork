@@ -1,0 +1,22 @@
+@page "/huong-dan"
+<section><h1>Hướng dẫn Giám sát mạng nội bộ</h1><table><thead><tr><th>Phân hệ</th><th>Cách sử dụng</th></tr></thead><tbody>
+<tr><td><a href="/thiet-bi">Thiết bị</a></td><td>Nhập tên, IPv4, loại, hãng và mã tài sản, rồi bấm Lưu thiết bị. Chọn Ping để kiểm tra ngay hoặc bật Ping định kỳ để theo dõi liên tục.</td></tr>
+<tr><td><a href="/phan-mem">Phần mềm</a></td><td>Chọn thiết bị, nhóm Hệ điều hành hoặc Ứng dụng, nhập tên và phiên bản rồi thêm.</td></tr>
+<tr><td><a href="/ha-tang">Hạ tầng vật lý</a></td><td>Đọc nhãn dây và tủ tại phòng máy. Ví dụ nhập dây A203-08, tủ A2, đầu A là switch cổng 08, đầu B là máy trạm cổng LAN1. Mỗi cổng chỉ gắn một dây.</td></tr>
+<tr><td><a href="/dia-chi">Quy hoạch IP và VLAN</a></td><td>Tạo vùng mạng, ví dụ Phòng A203, VLAN 20, 192.168.20.0/24. Sau đó chọn thiết bị và vùng ở bảng phân bổ. VLAN được ghi vào sổ quản lý; việc áp dụng lên switch thực hiện trên thiết bị mạng.</td></tr>
+<tr><td><a href="/ket-noi">Kết nối mạng</a></td><td>Chọn Từ, Đến, chi phí và Lưu liên kết để khai báo đồ thị. Chọn tìm đường ít chặng hoặc ít chi phí. Dùng giả lập ngắt thiết bị đích để xem những máy có thể bị cô lập.</td></tr>
+<tr><td><a href="/bo-tri">Bố trí thiết bị</a></td><td>Chọn thiết bị, nhập tòa, tầng, phòng và vị trí như tủ số 2 rồi lưu. Mở Vị trí & cảnh báo để xem các thiết bị trong cùng phòng.</td></tr>
+<tr><td><a href="/vi-tri">Vị trí & cảnh báo</a></td><td>Gõ tên tòa hoặc phòng, mở nhóm vị trí để so sánh trạng thái và kiểm tra máy nào đang được Ping.</td></tr>
+<tr><td><a href="/hieu-nang">Hiệu năng máy chủ</a></td><td>Xem tên laptop, CPU, RAM, uptime và ổ chứa dữ liệu SQL. Chọn CPU, RAM, Nhận hoặc Gửi để xem đường biểu diễn 15 phút. Chọn card tại Vận hành LAN nếu lưu lượng hiện dấu gạch.</td></tr>
+<tr><td><a href="/chat-luong">Chất lượng kết nối</a></td><td>Chọn thiết bị để xem đợt 40 lần đo, di chuột lên một điểm để xem thời gian. Đối chiếu bảng 24 giờ và lịch sử cảnh báo khi thiết bị mất phản hồi.</td></tr>
+<tr><td><a href="/lich-su">Lịch sử kiểm tra</a></td><td>Xem các lần Ping gần nhất hoặc chọn thiết bị để xem mẫu cũ đã gộp theo giờ.</td></tr>
+<tr><td><a href="/van-hanh">Vận hành LAN</a></td><td>Chọn card mạng và lưu. Tại đây có kiểm tra dịch vụ HTTP, quản lý theo phòng bằng CSV, lịch bảo trì và thời hạn giữ lịch sử.</td></tr>
+<tr><td><a href="/an-ninh">An ninh mạng</a></td><td>Duyệt thiết bị mới sau khi đối chiếu MAC, mở lịch sử IP, kiểm tra gateway và DNS. Trong phần kết nối ngoài LAN, xác minh mục đích của đầu xa trước khi ghi nhận.</td></tr>
+<tr><td><a href="/su-co">Sự cố</a></td><td>Chọn đợt mất phản hồi, mở phiếu, ghi các bước kiểm tra rồi đóng phiếu với kết quả. Có thể xem lại ghi chú và người thực hiện.</td></tr>
+<tr><td><a href="/bao-tri">Bảo mật & bảo trì</a></td><td>Lập phiếu định kỳ, ghi kết quả hoặc hẹn thời gian bảo trì. Trong Sao lưu SQL Server, tạo bản sao lưu rồi khôi phục thử vào cơ sở dữ liệu riêng.</td></tr>
+<tr><td><a href="/bao-cao">Báo cáo</a></td><td>Kiểm tra thời điểm lập, số thiết bị và phiếu đang mở. Xem tỷ lệ Ping theo phòng trong 24 giờ; chọn In / lưu PDF để dùng trong báo cáo.</td></tr>
+<tr><td><a href="/nhat-ky">Nhật ký truy cập</a></td><td>Đối chiếu thời gian đăng nhập, tài khoản, IP và trình duyệt khi rà soát truy cập quản trị.</td></tr>
+<tr><td>Hồ sơ thiết bị</td><td>Bấm tên trong Thiết bị, Cảnh báo hoặc Sự cố. Xem IP theo MAC, vị trí, lần Ping cuối và mở phiếu liên quan.</td></tr>
+<tr><td>Khoanh vùng sự cố</td><td>Vào Sự cố, chọn router làm điểm quan sát và switch để giả lập ngắt. Bấm Xem phạm vi ảnh hưởng và mở từng nhóm để kiểm tra thiết bị còn đường dự phòng hoặc có thể bị cô lập.</td></tr>
+<tr><td>Kiểm tra phân bổ IP</td><td>Vào IP &amp; VLAN, chọn vùng trong Kiểm tra phân bổ IP. So sánh IP danh mục với IP quan sát, tra một địa chỉ hoặc nhập mục đích rồi bấm Giữ chỗ. Khi gán máy có IP tương ứng vào vùng, chỗ giữ chuyển thành phân bổ.</td></tr>
+</tbody></table></section>

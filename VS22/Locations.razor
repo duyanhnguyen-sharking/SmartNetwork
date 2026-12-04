@@ -1,0 +1,15 @@
+@page "/vi-tri"
+@inherits NetworkPage
+<section><h1>Giám sát theo vị trí</h1><a href="/bo-tri">Bố trí theo tòa, tầng và phòng</a><p>Kết quả Ping gần nhất theo vị trí lắp đặt. Danh sách cập nhật mỗi 3 giây.</p>
+<output>@(refreshMessage ?? message)</output>
+<label>Tìm vị trí <input @bind="query" @bind:event="oninput" placeholder="Nhập tên tòa nhà hoặc phòng"/></label>
+@foreach(var g in Groups){
+<details><summary><strong>@g.Key</strong> · @g.Count() thiết bị · @g.Count(d=>d.Status=="Không phản hồi") không phản hồi Ping · @g.Count(d=>d.Status=="Chưa kiểm tra") chưa kiểm tra</summary>
+<table><thead><tr><th>Thiết bị</th><th>IPv4</th><th>Ping gần nhất</th><th>Kiểm tra định kỳ</th></tr></thead><tbody>
+@foreach(var d in g.OrderBy(d=>d.Name)){<tr><td><a href="@($"/thiet-bi/{d.Id}")">@d.Name</a></td><td><code>@d.IP</code></td><td>@(d.Status=="Không phản hồi"?"Không phản hồi Ping":d.Status)</td><td>@(monitored.Contains(d.Id)?"Đang bật":"Đang tắt")</td></tr>}
+</tbody></table></details>}
+@if(!Groups.Any()){<p>Không tìm thấy vị trí phù hợp.</p>}</section>
+@code{
+    protected override bool AutoRefresh=>true;
+    IEnumerable<IGrouping<string,Device>> Groups=>devices.Where(d=>d.Room.Contains(query,StringComparison.OrdinalIgnoreCase)).GroupBy(d=>d.Room.Trim(),StringComparer.OrdinalIgnoreCase).OrderByDescending(g=>g.Count(d=>d.Status=="Không phản hồi")).ThenBy(g=>g.Key);
+}

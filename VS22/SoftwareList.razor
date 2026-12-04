@@ -1,0 +1,39 @@
+@page "/phan-mem"
+@inherits NetworkPage
+<section><h1>Phần mềm theo thiết bị</h1><p>Ghi nhận hệ điều hành hoặc ứng dụng đã kiểm tra trên máy. Chọn Sửa khi nâng cấp phiên bản.</p>
+<div class="job-form">
+<label>Thiết bị<select @bind="vDeviceId"><option value="0">Chọn thiết bị</option>@foreach(var d in devices){<option value="@d.Id">@d.Name · @d.IP</option>}</select></label>
+<label>Nhóm<select @bind="vKind"><option>Hệ điều hành</option><option>Ứng dụng</option></select></label>
+<label>Tên phần mềm<input maxlength="100" @bind="vTitle"/></label>
+<label>Phiên bản<input maxlength="80" @bind="vVersion"/></label>
+<button @onclick="SaveRow">@(editing==0?"Thêm mới":"Lưu thay đổi")</button>
+@if(editing!=0){<button @onclick="ResetForm">Hủy sửa</button>}</div>
+<output role="status">@message</output>
+@if(rows.Count==0){<p>Chưa có bản ghi.</p>}else{
+<table><thead><tr><th>Thiết bị</th><th>Nhóm</th><th>Tên phần mềm</th><th>Phiên bản</th><th>Thao tác</th></tr></thead><tbody>
+@foreach(var r in rows){<tr><td>@Label(r.DeviceId)</td><td>@r.Kind</td><td>@r.Title</td><td>@r.Version</td><td><button @onclick="()=>EditRow(r)">Sửa</button><button @onclick="()=>remove=r.Key">Xóa</button>
+@if(remove==r.Key){<button @onclick="()=>DeleteRow(r.Key)">Xác nhận xóa</button><button @onclick="()=>remove=0">Hủy</button>}</td></tr>}
+</tbody></table>}</section>
+@code {
+    record Row(int Key,int DeviceId, string Kind, string Title, string Version);
+    List<Row> rows=[];
+    int editing,remove;
+    int vDeviceId=0;
+    string vKind="Hệ điều hành";
+    string vTitle="";
+    string vVersion="";
+    protected override void Reload(){
+        base.Reload();
+        rows=Db.Read("SELECT Id,DeviceId,Kind,Title,Version FROM SoftwareInventory ORDER BY Title",r=>new Row(r.GetInt32(0),r.GetInt32(1),r.GetString(2),r.GetString(3),r.GetString(4)));
+    }
+    void EditRow(Row r){editing=r.Key;vDeviceId=r.DeviceId; vKind=r.Kind; vTitle=r.Title; vVersion=r.Version;}
+    void ResetForm(){editing=0;vDeviceId=0; vKind="Hệ điều hành"; vTitle=""; vVersion="";}
+    void SaveRow(){
+        if(vDeviceId<=0 || string.IsNullOrWhiteSpace(vKind) || string.IsNullOrWhiteSpace(vTitle) || string.IsNullOrWhiteSpace(vVersion)){message="Nhập đủ các trường và chọn giá trị hợp lệ.";return;}
+        
+        Act(()=>{RequireEdit();Db.Run("SET XACT_ABORT ON; BEGIN TRAN; IF @p4=0 INSERT SoftwareInventory(DeviceId,Kind,Title,Version) VALUES(@p0,@p1,@p2,@p3); ELSE UPDATE SoftwareInventory SET DeviceId=@p0,Kind=@p1,Title=@p2,Version=@p3 WHERE Id=@p4; COMMIT;",vDeviceId,vKind.Trim(),vTitle.Trim(),vVersion.Trim(),editing);ResetForm();});
+        if(message=="")message="Đã lưu.";
+    }
+    void DeleteRow(int item)=>Act(()=>{RequireEdit();Db.Run("DELETE SoftwareInventory WHERE Id=@p0",item);remove=0;if(editing==item)ResetForm();});
+    
+}
